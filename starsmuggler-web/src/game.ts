@@ -693,6 +693,16 @@ export class Game {
         audio.reanudar();
       }
     });
+    // ESC con puntero bloqueado no llega a la página: salir del bloqueo → pausa
+    document.addEventListener('pointerlockchange', () => {
+      if (!document.pointerLockElement && this.volando && !this.enEstacion && !this.pausado) {
+        this.menuPausa();
+      }
+    });
+    // pausa automática al perder el foco o cambiar de pestaña
+    window.addEventListener('blur', () => {
+      if (this.volando && !this.pausado && !this.enEstacion) this.menuPausa();
+    });
   }
 
   /* ================== HABILIDADES ================== */
@@ -1144,7 +1154,9 @@ export class Game {
     else if (puertaCerca) this.hud.prompt(true, `SALTAR A ${nombreSector(puertaCerca.destino).toUpperCase()}`);
     else this.hud.prompt(false);
 
-    // HUD
+    // HUD: viñeta roja con pulso si el casco < 30 %
+    const v = document.getElementById('vignette')!;
+    v.classList.toggle('critico', p.casco < p.cascoMax * 0.3);
     this.hud.actualizar({
       nave: defNaveActiva(e).nombre,
       sector: sectorDef(e.sector).nombre,

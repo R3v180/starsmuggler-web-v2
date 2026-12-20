@@ -192,6 +192,12 @@ body { font-family: var(--fuente-txt); color: var(--texto); }
 /* Viñeta de daño */
 #vignette { position: absolute; inset: 0; pointer-events: none; opacity: 0;
   background: radial-gradient(ellipse at center, transparent 55%, rgba(255,20,10,.55) 100%); transition: opacity .15s; }
+/* Viñeta de casco crítico (<30 %): pulso rojo continuo */
+#vignette.critico { animation: pulsoCritico 1.4s ease-in-out infinite; }
+@keyframes pulsoCritico {
+  0%, 100% { opacity: .18; background: radial-gradient(ellipse at center, transparent 60%, rgba(255,30,10,.4) 100%); }
+  50% { opacity: .55; background: radial-gradient(ellipse at center, transparent 50%, rgba(255,20,10,.7) 100%); }
+}
 
 /* ============ SALTO HIPERESPACIAL ============ */
 #salto { position: absolute; inset: 0; z-index: 50; background: #000; display: flex; align-items: center; justify-content: center; }

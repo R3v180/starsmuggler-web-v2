@@ -76,3 +76,8 @@ npm run build ✔ sin errores (bundle ~693 kB).
 ## Estado de juego verificado
 Nueva partida (pirata) → vuelo → disparo con convergencia → impacto con hitmarker
 → escudo NPC derribado → IA flanquea → 0 errores/0 warnings en consola.
+
+### BLOQUE 6 (parcial) ✔ — pausa por pointerlockchange + viñeta crítica
+- ESC con puntero bloqueado ya no se pierde: salir del bloqueo del puntero
+  (pointerlockchange) abre la PAUSA. Pausa automática al perder foco/pestaña.
+- Viñeta roja con pulso continuo cuando el casco < 30 % (clase .critico).
