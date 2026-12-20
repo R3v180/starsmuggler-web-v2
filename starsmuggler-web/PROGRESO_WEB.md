@@ -1,67 +1,78 @@
-# PROGRESO — StarSmuggler Web Edition
+# PROGRESO — StarSmuggler Web Edition (FASE DE MEJORAS)
 
-Versión web 3D de **StarSmuggler** (comercio · piratería · cazarrecompensas) construida con **Three.js + TypeScript + Vite**, usando los assets CC0 del repositorio y los datos de balance de `data/*.json` trasladados fielmente a `src/data.ts`.
+## Bloques cerrados (con commit)
 
-## Estado: MVP COMPLETO
+### BLOQUE 0 — Higiene ✔ (3dfd5f1)
+- `.env` fuera de git (`git rm --cached`); .gitignore ahora: dist/, .env, *.log, assets_repo_test/.
+- dist/ sin versionar; fixfinal.py y assets_repo_test/ eliminados.
+- ⚠ ACCIÓN PENDIENTE PARA EL USUARIO: la contraseña de la BD está en el historial git
+  (commit inicial). Cambia la contraseña de la base de datos y limpia el historial
+  (git filter-repo o BFG) antes de publicar.
 
-Los tres perfiles se pueden jugar de principio a fin (definición de "MVP terminado" del doc 00).
+### BLOQUE 1 — Estela del motor ✔ (19d145f)
+- Cono con BASE en la tobera (rotateX +π/2) y punta hacia atrás, fundido a transparente
+  por vértice (alfa en atributo color de 4 componentes).
+- Partículas de estela: tamaño ×0.4, número/frame ×0.4, opacidad menor + clamp
+  gl_PointSize ≤ 24 px (antes se quemaban a blanco por solaparse en aditivo).
+- Glows de motor más finos; boost: estela alargada + LÍNEAS DE VELOCIDAD nuevas
+  (LineasVelocidad en vfx.ts) + FOV+9°.
+- Verificado en navegador: 0 píxeles quemados en la zona de motores.
 
-## Fases (docs/09_PLAN_DE_FASES) — todas implementadas
+### BLOQUE 2 — Sonido ✔ (f44e922)
+- Eliminado el colchón procedural (zumbido molesto): huecos de música → silencio;
+  sistema listo para soltar archivos por nombre (musica_sector_seguro / _negro).
+- 27 SFX CC0 nuevos descargados y convertidos (.ogg+.mp3, recorte de silencios,
+  loudnorm): 8 láser jugador (theremin), 3 enemigo, 3 patrulla, 2 torreta, 3 ion,
+  3 escudo, 3 casco, 2 motor. Registro completo en AUDIO_ORIGEN.md (nada pendiente
+  de licencia: todo CC0 verificado).
+- BUG REAL ENCONTRADO Y ARREGLADO: los decodeAudioData que coinciden con la carga
+  de GLBs fallan con EncodingError (carrera del decodificador, típico en headless/
+  móviles justos). Solución: ColaDecode serializada + 4 pasadas con reintento 350 ms.
+  Verificado: juego entero sin un solo warning de audio.
+- Mezcla: música −12 dB (0.25 lineal), ducking −8 dB bajo alarmas, compresor suave
+  (ratio 3, solo protege picos), límite 24 voces, tono ±5 %, audio posicional
+  (PannerNode equalpower) para láser NPC y explosiones, motor con filtro lowpass.
+- Tecla N: música on/off. Estado del audio consultable (audio.estado()) y todo
+  fallo se registra en consola.
 
-| Fase | Contenido | Estado |
-|---|---|---|
-| F0 | Base Vite + TS, estructura, bucle de juego | ✔ |
-| F1 | Assets resueltos y cargados desde `public/assets/` (naves reales del catálogo, escalado normalizado por bounding box, tinte de facción por código) | ✔ |
-| F2 | Vuelo arcade (ratón yaw/pitch con giro limitado, W/S/A/D, Espacio/Ctrl, Q/E alabeo, boost con FOV+9°), cámara 3ª persona con suavizado, cielo equirectangular por sector (fondo + environment PBR), asteroides instanciados, colisiones con daño por velocidad | ✔ |
-| F3 | Láser/iones con proyectiles pooled + glow, escudo→casco, explosiones (destello+chispas+fuego+humo+onda+luz), NPCs destructibles | ✔ |
-| F4 | Economía completa: fórmula `precio = base × mult × factor_stock`, stock regenera 4 %/min, diferencial 5 %+5 %, mercado legal / gris (×1,9) / negro (×0,6 compra, 55 % botín), tendencia y "mejor venta", astillero (4 naves + 5 mejoras + cambio de nave en flota), reparación, guardado en `localStorage` + autoguardado al atracar | ✔ |
-| F5 | 5 sectores con puertas de salto (portal animado con shader), salto con túnel de 5 s, tráfico NPC (cargueros con rutas, patrullas orbitando, piratas acechando), límites por sector del JSON | ✔ |
-| F6 | Reputación y calor con todos los umbrales (30/50/70), strikes (3/30 min → suspensión 10 min), inspecciones al entrar (prob. ×0,4 con compartimento oculto), recompensa sobre la cabeza, HUD completo | ✔ |
-| F7 | Bucle pirata: cañón de iones (3 impactos → motores off 10 s), rayo tractor, inhibidor, botín 30–60 % en 1–3 contenedores (45 s), cuenta atrás de patrulla en el HUD, venta de robado solo en Sigma al 55 %, sobornos 50 cr/punto | ✔ |
-| F8 | Tablón de 4 contratos refrescados cada 5 min, cobro vivo (×1,6, remolque con tractor) o muerto (prueba en contenedor), licencia de caza (500 cr), escáner de rastreo | ✔ |
-| F9 | Contramedidas (2 cargas, recarga al atracar), soltar 20 % de la carga (los piratas NPC van a por ella 6 s), compartimento oculto obligatorio para contrabando (máx. 50 % bodega), mercado gris | ✔ |
-| F10 | Opciones (volúmenes 4 buses + sensibilidad), controles, 3 arranques del balance, muerte sin game over (multa 5 % mín. 150, seguro recupera 60 %), tutorial contextual | ✔ |
+### BLOQUE 3 — Combate y puntería ✔ (362c76c)
+- Normal de impacto CORREGIDA: (posImpacto − posObjetivo).normalize() (antes
+  pos.clone().negate() apuntaba al origen del mundo). fxImpacto ahora recibe
+  posObjetivo.
+- CONVERGENCIA: el tiro del jugador cae en la mirilla a cualquier distancia
+  (proyección del origen del cañón sobre el rayo central de cámara). Verificado
+  en juego: escudo NPC 50→0 con disparos del juego.
+- Lead marker (punto de adelanto) del objetivo fijado, en la retícula.
+- Proyectiles chocan con asteroides y núcleo de estación (chispa) con BARRIDO DE
+  SEGMENTO anti-túnel (distanciaSegmentoPunto, también para naves).
+- Escudo: burbuja fresnel en jugador (pulsante) y NPCs (destello al impacto) +
+  aviso "ESCUDO OBJETIVO CAÍDO".
+- Marcador de acierto en la mirilla: 4 barras cian (escudo) / ámbar (casco) /
+  rojo (destrucción), verificado mostrándose en juego.
+- Contramedidas: bengalas visibles (3 destellos + ondas + luz) y desvío UNA sola
+  vez por proyectil (flag desviado; antes giraba cada frame).
+- Fogonazo en el cañón al disparar (destello corto en el origen del proyectil).
 
-## Extras añadidos (mejoras sobre el suelo)
+### BLOQUE 4 — IA NPC ✔ (955f6f3)
+- Evitación de obstáculos: repulsión perpendicular de asteroides (radio+150) y
+  estación (260 u); separación entre NPCs de la misma facción (<70 u).
+- Variedad: piratas FLANQUEAN (eje perpendicular alternante impredecible con
+  semilla propia), cargueros en huida hacen ZIGZAG, patrulla escanea con HAZ
+  VISIBLE (línea aditiva parpadeante del morro al jugador).
+- Reacción a eventos: al atacar a un civil, los demás cargueros <700 u huyen;
+  la patrulla llega ANTES (tiempo de respuesta a la mitad).
+- Sin asignaciones por frame en el bucle IA (_v1/_v2/_m/_q reutilizados).
 
-- Música con sistema de "huecos": menú/peligroso/combate con archivos reales; huecos sin archivo → colchón generativo procedural sutil con fundidos.
-- Audio completo (31 SFX + 15 UI) con variantes aleatorias y tono ±5 %, motor y tractor en loop modulado por velocidad, MP3s generados para compatibilidad con Safari.
-- Radar 2D con conos de visión, altura relativa y colores de facción; marcadores en pantalla con distancia y flechas de borde.
-- Torreta automática del Mercante pesado; cazadores NPC a calor ≥ 70; respuesta de patrulla con cuenta atrás visible.
-- Noticias/ticker en la estación, resumen de ruta al atracar, tooltips en botones deshabilitados.
-- Polvo espacial para sensación de velocidad, estelas de motor por facción, faros parpadeantes, tiras de neón en estaciones (legal cian / Sigma rojo), platos satélite giratorios.
+## Pendiente (bloques 5–10) — NO empezados
+- 5 HUD (zonas reservadas, km, calor parpadea, viñeta <30 %, resumen al atracar,
+  contrato activo) · 6 cámara (no atravesar asteroides, suavizado 1−exp(−k·dt),
+  pointerlockchange→pausa, gamepad) · 7 bloom+calidad+F1 · 8 multi-slot guardado ·
+  9 tutorial/eventos · 10 fragata+i18n.
 
-## Tests de juego realizados (headless + visión IA)
+## Cómo lanzarlo
+npm install && npm run dev → http://localhost:3000
+npm run build ✔ sin errores (bundle ~693 kB).
 
-1. Menú → arranque → mundo 3D: sin errores.
-2. Vuelo, boost, colisiones: OK.
-3. Atraque con F → menú de estación con pestañas: OK.
-4. Mercado: compra verificada (créditos, stock, bodega, botones de venta): OK.
-5. Salto s1→s2 con túnel + reanudación: OK.
-6. Contratos y astillero renderizan datos correctos: OK.
-7. Guardar → CONTINUAR restaura todo: OK.
-8. Bucle pirata: destruir carguero → contenedores → tractor → cargaRobada: OK. Calor 15→55 y rep 40→17 exactos.
-9. Patrullas de respuesta e inspecciones: se disparan correctamente.
-10. Muerte: multa 150 → REAPARECER con casco lleno: OK.
-11. `npm run build` sin errores; bundle 687 kB (184 kB gzip).
-
-## Bugs corregidos durante el desarrollo
-
-- `Math.random()` dentro del callback de `find()` en `spawnCarguero`.
-- Atributo GLSL `tamaño` (ñ) inválido → shader de partículas no compilaba.
-- Índice fuera de rango en el reciclado del polvo espacial.
-- Menú de estación no visible al atracar; HUD no se ocultaba.
-- Proyectiles invisibles → geometría engordada + sprite de glow.
-- Spawn fuera del radio de atraque; orientación invertida al spawnear (`lookAt` apunta +Z).
-- NPCs muertos por proyectil no soltaban botín (doble autoridad de muerte).
-- Nombres duplicados en contratos.
-
-## Cómo ejecutar
-
-npm install
-npm run dev        # http://localhost:3000
-npm run build      # dist/ listo para servir
-
-## Controles
-
-Ratón apuntar · W/S acelerar · A/D lateral · Espacio/Ctrl subir/bajar · Q/E alabeo · Shift boost · clic izq. láser · clic der. iones · T tractor · R/Tab objetivo · V escáner · C contramedidas · X soltar carga · F atracar/saltar · M mapa · Esc pausa.
+## Estado de juego verificado
+Nueva partida (pirata) → vuelo → disparo con convergencia → impacto con hitmarker
+→ escudo NPC derribado → IA flanquea → 0 errores/0 warnings en consola.
