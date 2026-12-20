@@ -261,9 +261,9 @@ export class Player implements ImpactableLike {
     if (!this.camParaApuntar) return dirNave;
     this._raycaster.setFromCamera(this._centro, this.camParaApuntar);
     const rayo = this._raycaster.ray;
-    // punto del rayo de cámara más cercano al origen del cañón
+    // punto lejano del rayo central de cámara (a distancia de combate real)
     const t = origen.clone().sub(rayo.origin).dot(rayo.direction);
-    const puntoMira = rayo.origin.clone().addScaledVector(rayo.direction, Math.max(60, t));
+    const puntoMira = rayo.origin.clone().addScaledVector(rayo.direction, Math.max(350, t + 250));
     const dir = puntoMira.sub(origen);
     if (dir.lengthSq() < 1e-6 || !isFinite(dir.x)) return dirNave;
     return dir.normalize();
