@@ -509,14 +509,15 @@ export class Menus {
     const nave = naveActiva(e);
     const def = defNaveActiva(e);
     // NaveEstado.casco = DAÑO acumulado (0 = intacto)
-    const dano = Math.max(0, nave.casco);
-    const integridad = Math.max(0, def.casco - dano);
+    const maxEfectivo = Math.round(def.casco * (nave.mejoras.includes('blindaje_reactivo') ? 1.25 : 1));
+    const dano = Math.max(0, Math.min(nave.casco, maxEfectivo));
+    const integridad = Math.max(0, maxEfectivo - dano);
     const coste = Math.ceil(dano * BALANCE.reparacion_cr_por_punto);
     panel.innerHTML = `
       <div style="display:flex;gap:40px;align-items:center;padding:14px 4px">
         <div style="flex:1">
           <div style="font-family:var(--fuente-tit);font-size:19px;letter-spacing:2px">${tt('casco_de')} ${def.nombre.toUpperCase()}</div>
-          <div style="color:var(--texto-dim);font-size:14px;margin-top:8px">${tt('integridad')} <b style="color:${dano > def.casco * 0.6 ? 'var(--rojo)' : dano > 0 ? 'var(--ambar)' : 'var(--verde)'}">${integridad}/${def.casco}</b></div>
+          <div style="color:var(--texto-dim);font-size:14px;margin-top:8px">${tt('integridad')} <b style="color:${dano > maxEfectivo * 0.6 ? 'var(--rojo)' : dano > 0 ? 'var(--ambar)' : 'var(--verde)'}">${integridad}/${maxEfectivo}</b></div>
           <div style="color:var(--texto-dim);font-size:14px;margin-top:6px">${tt('nota_escudo')}</div>
         </div>
         <div style="text-align:right">

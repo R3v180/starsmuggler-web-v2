@@ -31,6 +31,7 @@ export interface DatosHud {
   carga: number; cargaMax: number; ilegal: boolean;
   vel: number;
   armaIon: boolean;
+  velBoost: boolean;
   motoresOff: boolean;
   suspensionRestanteMin: number;
   contrato: ContratoHud | null;
@@ -86,6 +87,7 @@ export class Hud {
     $('val-carga').textContent = `${d.carga}/${d.cargaMax}`;
     $('carga-ilegal').classList.toggle('hidden', !d.ilegal);
     $('val-vel').textContent = `${Math.round(d.vel)}`;
+    $('val-vel').classList.toggle('vel-boost', d.velBoost);
     $('arma-iones').style.display = d.armaIon ? '' : 'none';
     $('arma-row').style.display = d.armaIon ? 'flex' : 'block';
     if (d.motoresOff) {

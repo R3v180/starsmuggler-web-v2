@@ -143,6 +143,12 @@ export const NAVES: NaveDef[] = [
     aceleracion: 22, giro_deg_s: 60, bodega: 50, armas: ['laser_ligero', 'torreta_defensa'], slots_modulos: 3,
     modelo: 'space_truck',
     desc: 'Una fábrica con motores. Bodega de 50 y torreta automática de defensa. Los piratas lo llaman «el salary».' },
+  { id: 'fragata', nombre: 'Fragata Corsaria', rol: 'cazarrecompensas', precio: 28000,
+    casco: 210, escudo: 150, escudo_regen_por_s: 6, vel_max: 72, vel_boost: 120,
+    aceleracion: 38, giro_deg_s: 100, bodega: 26, armas: ['laser', 'canon_iones', 'torreta_defensa'], slots_modulos: 4,
+    equipo_fijo: ['rayo_tractor', 'escaner_rastreo'], requiere_licencia_caza: true,
+    modelo: 'imperial',
+    desc: 'La nave de guerra de un solo piloto: casco de 210, doble cañón y torreta automática. Lenta de giro, dura de matar. Requiere licencia de caza.' },
 ];
 
 // ---------- NPC ----------
@@ -218,6 +224,8 @@ export const MEJORAS: MejoraDef[] = [
   { id: 'escudo_mejorado', nombre: 'Escudo mejorado', precio: 2200, desc: '+40 de escudo máximo.' },
   { id: 'motor_mejorado', nombre: 'Motor mejorado', precio: 2000, desc: '+12 % de velocidad máxima.' },
   { id: 'seguro_basico', nombre: 'Seguro básico', precio: 1200, desc: 'Si te destruyen, recuperas el 60 % del valor de la carga.' },
+  { id: 'blindaje_reactivo', nombre: 'Blindaje reactivo', precio: 3400, desc: '+25 % de casco máximo.' },
+  { id: 'condensador', nombre: 'Condensador', precio: 2600, desc: 'La energía se recarga un 60 % más rápido y el boost consume un 25 % menos.' },
 ];
 
 // ---------- BALANCE ----------

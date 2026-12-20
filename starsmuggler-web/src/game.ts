@@ -300,7 +300,7 @@ export class Game {
     if (!e) return;
     if (this.player && !this.player.muerto) {
       const def = defNaveActiva(e);
-      naveActiva(e).casco = Math.max(0, Math.round(def.casco - this.player.casco));
+      naveActiva(e).casco = Math.max(0, Math.round(this.player.cascoMax - this.player.casco));
     }
     guardar(e, this.slotActivo);
   }
@@ -357,8 +357,8 @@ export class Game {
       : null;
     // casco persistido: NaveEstado.casco = DAÑO acumulado (0 = intacto)
     {
-      const dano = Math.max(0, Math.min(def.casco - 1, nave.casco));
-      this.player.casco = def.casco - dano;
+      const dano = Math.max(0, Math.min(this.player.cascoMax - 1, nave.casco));
+      this.player.casco = this.player.cascoMax - dano;
       this.player.escudo = this.player.escudoMaxEfectivo;
     }
     this.player.dispararCallback = (origen, dir, vel, alcance, dano, esIon) => {
@@ -804,7 +804,7 @@ export class Game {
     const e = this.estado!;
     const nave = naveActiva(e);
     const def = defNaveActiva(e);
-    const dano = Math.max(0, nave.casco);
+    const dano = Math.max(0, Math.min(nave.casco, this.player ? this.player.cascoMax : def.casco));
     const coste = Math.ceil(dano * BALANCE.reparacion_cr_por_punto);
     if (dano <= 0 || e.creditos < coste) return;
     e.creditos -= coste;
@@ -1566,6 +1566,7 @@ export class Game {
       ilegal: Object.keys(e.carga).some(k => mercancia(k).contrabando && e.carga[k] > 0),
       vel: p.vel.length(),
       armaIon: p.tieneIones,
+      velBoost: p.boostSostenido,
       motoresOff: p.motoresOff > 0,
       suspensionRestanteMin: suspendido(e) ? e.suspensionLicenciaHasta - e.tiempoJuegoMin : 0,
       contrato: this.contratoHud(e),

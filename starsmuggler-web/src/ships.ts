@@ -21,7 +21,7 @@ const CFG: Record<string, ModeloCfg> = {
   'zenith': { longitud: 12.5 },
   'insurgent': { longitud: 11.5 },
   'omen': { longitud: 13.5 },
-  'imperial': { longitud: 17 },
+  'imperial': { longitud: 18 },
   'dispatcher': { longitud: 11.5 },
 };
 

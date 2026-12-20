@@ -53,6 +53,8 @@ export class Player implements ImpactableLike {
   onDisparo: ((tipo: 'laser' | 'ion') => void) | null = null;
 
   // módulos
+  regenEnergiaPorS = 16;
+  drenajeBoostPorS = 14;
   tieneIones = false;
   tieneTractor = false;
   tieneInhibidor = false;
@@ -62,8 +64,8 @@ export class Player implements ImpactableLike {
     this.naveDef = naveDef;
     this.modelo = modelo;
     this.grupo = modelo.grupo;
-    this.cascoMax = naveDef.casco;
-    this.casco = naveDef.casco;
+    this.cascoMax = Math.round(naveDef.casco * (mejoras.includes('blindaje_reactivo') ? 1.25 : 1));
+    this.casco = this.cascoMax;
     this.escudoMax = naveDef.escudo;
     this.escudo = naveDef.escudo;
     this.velMaxEfectiva = naveDef.vel_max * (mejoras.includes('motor_mejorado') ? 1.12 : 1);
@@ -74,6 +76,8 @@ export class Player implements ImpactableLike {
     this.tieneTractor = (naveDef.equipo_fijo ?? []).includes('rayo_tractor');
     this.tieneInhibidor = (naveDef.equipo_fijo ?? []).includes('inhibidor_salto');
     this.tieneEscanner = (naveDef.equipo_fijo ?? []).includes('escaner_rastreo');
+    this.regenEnergiaPorS = 16 * (mejoras.includes('condensador') ? 1.6 : 1);
+    this.drenajeBoostPorS = 14 * (mejoras.includes('condensador') ? 0.75 : 1);
   }
 
   get pos() { return this.grupo.position; }
@@ -115,9 +119,10 @@ export class Player implements ImpactableLike {
     if (!sinControl) this.pollGamepad();
     // energía
     const boost = !sinControl && this.teclas.has('ShiftLeft') && this.energia > 1 && this.motoresOff <= 0;
+    if (boost && !this.boostSostenido && !sinControl) audio.boost();
     this.boostSostenido = boost;
-    if (boost) this.energia = Math.max(0, this.energia - 14 * dt);
-    else this.energia = Math.min(100, this.energia + 16 * dt);
+    if (boost) this.energia = Math.max(0, this.energia - this.drenajeBoostPorS * dt);
+    else this.energia = Math.min(100, this.energia + this.regenEnergiaPorS * dt);
 
     // giro: el morro persigue el puntero con límite
     const k = sinControl ? 0 : 1;
@@ -231,6 +236,7 @@ export class Player implements ImpactableLike {
     this.onDisparo?.('laser');
     this.dispararCallback?.(origen, dir, velProy, alcance, dano, false);
     audio.laserJugador();
+    this.shake = Math.max(this.shake, 0.055);  // retroceso sutil al disparar
   }
 
   dispararIon() {
