@@ -218,3 +218,23 @@ El usuario haría la sesión larga, pero estas se pueden hacer en minutos:
    completa con ratón real es la única parte que requiere al usuario.
 5. **Rendimiento**: ya verificado 60 FPS en ALTO; opcional monitorizar F1
    durante los eventos forzados del punto 1 (tormenta = peor caso).
+
+---
+
+## Verificación Antigravity (2026-12-20) — Build + Navegador + Pendientes para z.ai
+
+### Hecho y verificado ✔
+- `tsc && vite build` con Node `v22.14.0` (`C:\Users\User\tools\nodejs\npm.cmd run build`): **0 errores**, bundle `dist/assets/index-C95xQK2_.js` (771 kB).
+- Commit `caa5fa0`: ticker de eventos en `src/game.ts:590` y `src/menus.ts:239` ya usa `t('noticia_' + ...)` / `tt('noticia_' + ...)` en lugar de `NOTICIA_EVENTO[...]` fijo en español.
+- Prueba en navegador en `http://localhost:5173`: menú principal → nueva partida → vuelo 3D → pausa → opciones → cambio a **ENGLISH** ✔ (`"Language changed."`, menú y HUD en inglés, **0 errores de consola**).
+- Limitación de herramienta: el navegador integrado no ejecuta JS en `window.__game`, por lo que las pruebas de consola (`estado.creditos`, `eventoTormenta()`, Fragata, `#hud-ticker` con evento forzado) siguen siendo manuales desde DevTools.
+
+### Pendiente para z.ai (limpieza e i18n final)
+1. **Tarjeta de contrato activo en vuelo** (`src/game.ts:1791`): traducir `Nivel ${activo.nivel} · visto en ${sectorDef(activo.sectorVisto).nombre}` con clave ES/EN en `src/i18n.ts`.
+2. **Noticias base del ticker de estación** (`src/data.ts:310` y `src/menus.ts:241`): mover `NOTICIAS_BASE` a claves ES/EN en `src/i18n.ts` y resolverlas con `tt(...)`.
+3. **Imports muertos**: eliminar `NOTICIA_EVENTO` de `src/game.ts:32` y `src/menus.ts:13` (y valorar borrar `NOTICIA_EVENTO` en `src/data.ts:305`).
+4. **Compilar**: verificar con `C:\Users\User\tools\nodejs\npm.cmd run build` (0 errores).
+
+### Seguridad / Git
+- Historial git limpiado de `.env` (ver commit de limpieza / force-push a `origin/main`).
+- **⚠ Recordatorio para el usuario**: aunque `.env` ya no está en el historial de Git, **rota/cambia la contraseña de la base de datos** porque estuvo expuesta anteriormente.
