@@ -293,6 +293,12 @@ export const LOGROS: LogroDef[] = [
 ];
 
 // ---------- NOTICIAS ----------
+/** Titulares para los eventos de sector activos (ticker de vuelo y estación). */
+export const NOTICIA_EVENTO: Record<string, string> = {
+  flota_lujo: 'Un convoy de lujo sin escolta cruza el sector cargado de electrónica.',
+  redada: 'Redada policial en marcha: inspecciones garantizadas en todo el sector.',
+  tormenta_asteroides: 'Alerta de tormenta de asteroides: los cascos ligeros corren peligro.',
+};
 export const NOTICIAS_BASE = [
   'La Patrulla de Alfa recuerda: el contrabando de estimulantes sigue penalizado con 3 strikes.',
   'Ceres Logistics sube el precio del combustible tras el último ataque pirata.',

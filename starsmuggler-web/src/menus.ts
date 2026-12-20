@@ -10,7 +10,7 @@ import {
 } from './state';
 import {
   MERCANCIAS, mercancia, ESTACIONES, SECTORES, sectorDef, NAVES, MEJORAS, ARMAS,
-  BALANCE, formatear, NOTICIAS_BASE,
+  BALANCE, formatear, NOTICIAS_BASE, NOTICIA_EVENTO, LOGROS,
 } from './data';
 import { precioLegal, precioContrabando } from './economy';
 import { audio } from './audio';
@@ -232,9 +232,12 @@ export class Menus {
       ${est.tipo === 'legal' && e.reputacion < BALANCE.reputacion.umbral_veto ? `<div style="color:var(--rojo);font-family:var(--fuente-tit);font-size:14px;letter-spacing:2px">⚠ VETADO EN ESTACIONES LEGALES — SOLO PUEDES REPARAR</div>` : ''}
     `;
 
-    // ticker de noticias
-    const noticias = [...NOTICIAS_BASE];
-    if (e.eventos.some(ev => ev.tipo === 'redada')) noticias.unshift('ALERTA: redada policial en marcha.');
+    // ticker de noticias (eventos del sector primero)
+    const eventosAqui = e.eventos
+      .filter(ev => ev.sector === est.sector && e.tiempoJuegoMin < ev.hastaMin)
+      .map(ev => NOTICIA_EVENTO[ev.tipo] ?? '')
+      .filter(Boolean);
+    const noticias = [...eventosAqui, ...NOTICIAS_BASE];
     const ticker = document.createElement('div');
     ticker.className = 'ticker';
     ticker.innerHTML = `<div class="ticker-inner">◆ ${noticias.join(' ◆ ')}</div>`;
@@ -675,6 +678,7 @@ export class Menus {
       <tr><td>T (mantener)</td><td>Rayo tractor (recoge / remolca)</td></tr>
       <tr><td>R / TAB</td><td>Fijar objetivo / siguiente</td></tr>
       <tr><td>V</td><td>Escáner / ping de rastreo</td></tr>
+      <tr><td>H</td><td>Saltar tutorial (durante el tutorial)</td></tr>
       <tr><td>C</td><td>Contramedidas</td></tr>
       <tr><td>X</td><td>Soltar 20 % de la carga</td></tr>
       <tr><td>F</td><td>Interactuar (atracar / saltar)</td></tr>
@@ -715,7 +719,11 @@ export class Menus {
   }
 
   /* ================= MUERTE ================= */
-  muerte(detalles: { multa: number; cargaPerdida: number; seguro: boolean; recuperado: number }, onReaparecer: () => void) {
+  muerte(
+    detalles: { multa: number; cargaPerdida: number; seguro: boolean; recuperado: number },
+    stats: Estado['stats'], contratosCompletados: number, logros: Record<string, boolean>,
+    onReaparecer: () => void,
+  ) {
     const p = this.pantalla();
     const t = document.createElement('div');
     t.className = 'muerte-mensaje'; t.textContent = 'NAVE DESTRUIDA';
@@ -727,6 +735,24 @@ export class Menus {
       ${detalles.seguro ? `<br><span style="color:var(--verde)">El seguro básico recupera ${formatear(detalles.recuperado)} cr de la carga.</span>` : ''}
       <br><span style="color:var(--texto-dim)">Reapareces atracado en la última estación.</span>`;
     p.append(t, s);
+
+    // estadísticas de la partida + logros
+    const caja = document.createElement('div');
+    caja.className = 'muerte-stats';
+    caja.innerHTML = `
+      <div class="ms-titulo">TU HOJA DE SERVICIOS</div>
+      <div class="ms-grid">
+        <div>Tiempo de vuelo</div><b>${stats.minutosJugados} min</b>
+        <div>Créditos ganados</div><b>${formatear(stats.creditosGanados)} cr</b>
+        <div>Piratas cazados</div><b>${stats.piratasCazados}</b>
+        <div>Contratos cobrados</div><b>${contratosCompletados}</b>
+        <div>Capturados vivos</div><b>${stats.contratosVivos}</b>
+        <div>Logros</div><b>${Object.keys(logros).length}/${LOGROS.length}</b>
+      </div>
+      <div class="ms-logros">${LOGROS.map(l =>
+        `<span class="${logros[l.id] ? 'desbloqueado' : 'pendiente'}">${logros[l.id] ? '★' : '☆'} ${l.nombre}</span>`).join('')}
+      </div>`;
+    p.appendChild(caja);
     p.appendChild(this.boton('REAPARECER', onReaparecer, 'primario'));
   }
 

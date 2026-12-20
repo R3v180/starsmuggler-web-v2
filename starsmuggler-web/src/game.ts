@@ -26,8 +26,9 @@ import { Player } from './player';
 import { construirSector, cargarCielo, Sector3D, Puerta } from './world';
 import { Hud, Radar, Marcadores, mostrarHud, formatearDist, ContratoHud } from './hud';
 import { Menus, AccionesEstacion } from './menus';
+import { Tutorial } from './tutorial';
 import { rand, elegir, clamp } from './util';
-import { ARMAS } from './data';
+import { ARMAS, NOTICIA_EVENTO } from './data';
 import { NivelCalidad, PARAMS_CALIDAD, cargarCalidad, guardarCalidad, pixelRatioEfectivo, fijarSombrasActivas } from './calidad';
 
 export class Game {
@@ -90,6 +91,14 @@ export class Game {
   // temporales reutilizados (sin asignaciones por fotograma)
   private _dirVel = new THREE.Vector3();
   private _impactables: Impactable[] = [];
+  // tutorial + eventos de sector
+  private tutorial = new Tutorial();
+  private disparosTutorial = 0;
+  private comercioHecho = false;
+  private despegoUnaVez = false;
+  private saltoHecho = false;
+  private timerMeteorito = 0;
+  private _tutHtml: string | null = null;
 
   private esSectorNegro(): boolean {
     return ESTACIONES_DEF.find(x => x.sector === this.estado?.sector)?.tipo === 'mercado_negro';
@@ -263,6 +272,21 @@ export class Game {
   iniciarPartida(arranque: 'carguero' | 'armada' | 'cazador', slot = this.slotActivo) {
     this.slotActivo = slot;
     this.estado = crearEstado(arranque);
+    // tutorial solo en partidas nuevas
+    this.disparosTutorial = 0;
+    this.comercioHecho = false;
+    this.despegoUnaVez = false;
+    this.saltoHecho = false;
+    this._tutHtml = null;
+    this.tutorial.empezar();
+    this.tutorial.onPasoCompletado = () => { audio.confirmar(); };
+    this.tutorial.onTerminado = () => {
+      const e = this.estado!;
+      e.creditos += 300;
+      this.hud.toast('TUTORIAL COMPLETADO — beca de vuelo: +300 cr', 'dinero');
+      audio.notificacion();
+      this.guardarJuego();
+    };
     void this.prepararVuelo(true);
   }
 
@@ -323,6 +347,7 @@ export class Game {
       this.player.grupo.lookAt(this.player.pos.clone().multiplyScalar(2).sub(this.sector.estacion.pos));
       this.player.camObjetivo.copy(this.player.pos);
     }
+    this.player.onDisparo = () => { this.disparosTutorial++; };
     this.player.onMuerte = () => this.manejarMuerte();
     this.player.obstaculosCamara = this.sector
       ? [...this.sector.asteroides, { pos: this.sector.estacion.pos, radio: 85 }]
@@ -412,6 +437,7 @@ export class Game {
     }
     this.timerPatrulla = -1;
     this.hud.patrullaTimer(false);
+    this.refrescarTickerVuelo();
 
     // inspección de contrabando al entrar
     this.programarInspeccion(id);
@@ -485,8 +511,80 @@ export class Game {
     await new Promise(r => setTimeout(r, 2600));
     this.cineSalto = false;
     this.volando = true;
+    this.saltoHecho = true;
+    this.refrescarTickerVuelo();
     audio.musica(sectorDef(destino).sin_ley ? 'peligroso' : 'seguro');
     this.hud.toast(`Bienvenido a ${nombreSector(destino)}.`);
+  }
+
+  /* ================== EVENTOS DE SECTOR ==================
+     Cada minuto de juego hay una probabilidad de evento en el sector actual
+     (si no hay ninguno activo): convoy de lujo, redada policial o tormenta
+     de asteroides. Se anuncian con alerta + ticker y salen en el tablón de
+     noticias de las estaciones. */
+  private quizasEventoSector(e: Estado) {
+    // limpiar caducados
+    e.eventos = e.eventos.filter(ev => e.tiempoJuegoMin < ev.hastaMin);
+    if (e.eventos.some(ev => ev.sector === e.sector)) return;
+    if (Math.random() > 0.10) return;
+    const tipo = elegir(['flota_lujo', 'redada', 'tormenta_asteroides']);
+    const duracion = 4 + Math.floor(Math.random() * 5); // 4–8 min
+    e.eventos.push({ tipo, sector: e.sector, hastaMin: e.tiempoJuegoMin + duracion });
+    switch (tipo) {
+      case 'flota_lujo': void this.eventoFlotaLujo(); break;
+      case 'redada': void this.eventoRedada(); break;
+      case 'tormenta_asteroides': this.eventoTormenta(); break;
+    }
+    this.hud.toast('NOTICIA · ' + NOTICIA_EVENTO[tipo]);
+    audio.notificacion();
+    this.guardarJuego();
+  }
+
+  /** Convoy de lujo: 3 cargueros pesados repletos de electrónica cruzando el sector. */
+  private async eventoFlotaLujo() {
+    this.hud.alerta('CONVOY DE LUJO DETECTADO', 'cian', 4);
+    if (!this.sector) return;
+    for (let i = 0; i < 3; i++) {
+      await this.gestor.spawnCarguero(this.sector.estacion, this.sector.puertas);
+    }
+    const recientes = this.gestor.npcs.slice(-3);
+    for (const n of recientes) {
+      if (n.faccion === 'comerciantes') {
+        n.carga = [{ mercanciaId: 'electronica', cantidad: 12 + Math.floor(Math.random() * 7) }];
+      }
+    }
+  }
+
+  /** Redada policial: patrullas extra que ESCANEAN al jugador a la fuerza. */
+  private async eventoRedada() {
+    this.hud.alerta('REDADA POLICIAL EN EL SECTOR', 'cian', 4);
+    audio.alarma();
+    if (!this.sector) return;
+    for (let i = 0; i < 2; i++) {
+      const npc = await this.gestor.spawnPatrulla(this.sector.estacion, false);
+      npc.estado = 'interceptar';
+      npc.escaneoProgreso = 0;
+    }
+  }
+
+  /** Tormenta de asteroides: meteoritos ocasionales (efecto por fotograma en actualizarVuelo). */
+  private eventoTormenta() {
+    this.hud.alerta('TORMENTA DE ASTEROIDES', 'rojo', 4);
+    audio.alarma();
+    this.timerMeteorito = rand(2, 4);
+  }
+
+  /** Ticker de noticias de vuelo (barra superior mientras hay evento activo). */
+  private refrescarTickerVuelo() {
+    const e = this.estado;
+    const el = document.getElementById('hud-ticker');
+    if (!el) return;
+    const activo = e && this.sector
+      ? e.eventos.find(ev => ev.sector === this.sector!.id && e.tiempoJuegoMin < ev.hastaMin)
+      : undefined;
+    if (!activo) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    el.textContent = '► ' + NOTICIA_EVENTO[activo.tipo];
   }
 
   /* ================== ATRAQUE ================== */
@@ -546,6 +644,7 @@ export class Game {
     mostrarHud(true);
     this.enEstacion = false;
     this.volando = true;
+    this.despegoUnaVez = true;
     audio.despegue();
     audio.motorOn();
     audio.musica(sectorDef(e.sector).sin_ley ? 'peligroso' : 'seguro');
@@ -589,6 +688,7 @@ export class Game {
     }
     e.creditos -= comprar * precio;
     this.resumenRuta.ganado -= comprar * precio;
+    this.comercioHecho = true;
     e.carga[mercId] = (e.carga[mercId] ?? 0) + comprar;
     mercado.stocks[mercId] = Math.max(1, mercado.stocks[mercId] - comprar * (m.contrabando ? 0.5 : 1));
     audio.comercio();
@@ -608,6 +708,7 @@ export class Game {
       e.creditos += pago;
       e.stats.creditosGanados += pago;
       this.resumenRuta.ganado += pago;
+      this.comercioHecho = true;
       this.revisarLogro('millonario', e.creditos);
       audio.comercio();
       this.hud.toast(`Botín vendido: +${formatear(pago)} cr (55 % del valor)`, 'dinero');
@@ -626,6 +727,7 @@ export class Game {
     e.creditos += total;
     e.stats.creditosGanados += total;
     this.resumenRuta.ganado += total;
+    this.comercioHecho = true;
     mercado.stocks[mercId] += vender * (m.contrabando ? 0.6 : 1);
     // logro: contrabandista (vender 50 u de contrabando acumuladas)
     if (m.contrabando) {
@@ -769,7 +871,11 @@ export class Game {
     audio.motorOff();
     setTimeout(() => {
       this.menus.mostrar();
-      this.menus.muerte({ multa, cargaPerdida: carga, seguro, recuperado }, () => this.reaparecer());
+      this.menus.muerte(
+        { multa, cargaPerdida: carga, seguro, recuperado },
+        e.stats, e.contratosCompletados, e.logros ?? {},
+        () => this.reaparecer(),
+      );
     }, 1400);
   }
 
@@ -847,6 +953,11 @@ export class Game {
         // N silencia/activa la música (M ya es el mapa)
         audio.muteMusica(!audio.musicaMuteada);
         this.hud.toast(audio.musicaMuteada ? 'Música silenciada (N para activar)' : 'Música activada');
+        return;
+      }
+      if (ev.code === 'KeyH' && this.tutorial.activo) {
+        this.tutorial.saltar();
+        this.hud.toast('Tutorial saltado. ¡Buena suerte ahí fuera!');
         return;
       }
       if (!this.volando || !this.player) return;
@@ -1128,6 +1239,9 @@ export class Game {
         document.getElementById('prompt-lock')!.classList.toggle('hidden', !mostrar);
       }
     }
+
+    // tutorial interactivo (visible también mientras se está atracado)
+    this.actualizarTutorial();
     this.vfx.actualizar(dt);
     this.polvo.actualizar(this.cam.position);
     // líneas de velocidad (boost / velocidad alta)
@@ -1166,6 +1280,24 @@ export class Game {
     this.renderer.info.reset();
     if (this.usarComposer) this.composer.render();
     else this.renderer.render(this.scene, this.cam);
+  }
+
+  /** Panel del tutorial: se actualiza solo cuando cambia el HTML. */
+  private actualizarTutorial() {
+    const p = this.player;
+    if (!p) return;
+    const tu = this.tutorial.actualizar({
+      vel: p.vel.length(), boost: p.boostSostenido, disparos: this.disparosTutorial,
+      objetivoFijado: this.objetivoIdx >= 0, enEstacion: this.enEstacion,
+      comercio: this.comercioHecho, despego: this.despegoUnaVez, saltoHecho: this.saltoHecho,
+    });
+    if (tu.html !== this._tutHtml) {
+      this._tutHtml = tu.html;
+      const panel = document.getElementById('tutorial-panel')!;
+      if (tu.html) { panel.innerHTML = tu.html; panel.classList.remove('hidden'); }
+      else panel.classList.add('hidden');
+    }
+    if (tu.pasoSuperado >= 0) this.hud.toast(`Tutorial: paso ${tu.pasoSuperado + 1}/7 superado.`);
   }
 
   /** Cámara cinematográfica: orbita despacio la estación mientras se está atracado. */
@@ -1210,6 +1342,9 @@ export class Game {
       }
       // reponer tráfico
       this.reponerTrafico(e, sector.id);
+      // eventos de sector aleatorios + refresco del ticker de vuelo
+      this.quizasEventoSector(e);
+      this.refrescarTickerVuelo();
       this.guardarJuego();
     }
 
@@ -1373,6 +1508,23 @@ export class Game {
       }
     } else if (e.calor < 55) {
       this.cazadoresActivos = false;
+    }
+
+    // tormenta de asteroides activa: meteoritos ocasionales con chispas y daño
+    if (e.eventos.some(ev => ev.tipo === 'tormenta_asteroides' && ev.sector === sector.id && e.tiempoJuegoMin < ev.hastaMin)) {
+      this.timerMeteorito -= dt;
+      if (this.timerMeteorito <= 0) {
+        this.timerMeteorito = rand(2.5, 6);
+        const pos = p.pos.clone().add(new THREE.Vector3(rand(-140, 140), rand(-70, 70), rand(-140, 140)));
+        this.vfx.impactoCasco(pos, new THREE.Vector3().randomDirection());
+        this.vfx.destello(pos, 3.2, 0xffa050, 0.3);
+        if (Math.random() < 0.35) {
+          p.recibirDano(rand(2, 7), false, this.vfx);
+          p.shake = 0.7;
+          this.hud.alerta('IMPACTO DE METEORITO', 'rojo', 1.5);
+          audio.impactoCasco();
+        }
+      }
     }
 
     // música de combate
