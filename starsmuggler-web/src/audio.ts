@@ -112,35 +112,36 @@ export class AudioManager {
   }
 
   /** En algunos Chromium (headless, móviles justos) los primeros decodeAudioData
-   *  tras crear el contexto fallan con EncodingError aunque los archivos sean
-   *  válidos. Decodificar un WAV de silencio «calienta» el hilo de audio, y
-   *  NINGÚN sonido se pide hasta que esto funciona (determinista). */
+   *  tras crear el contexto fallan con EncodingError o SE QUEDAN COLGADOS (la
+   *  promesa nunca se resuelve). Puanta de seguridad: cada decodificación tiene
+   *  LÍMITE DE TIEMPO y se reintenta. La puerta para el resto de sonidos es
+   *  decodificar un OGG real pequeño. */
   private async calentarDecodificador(): Promise<void> {
     const intentos = 12;
     for (let i = 0; i < intentos; i++) {
       try {
-        await this.ctx!.decodeAudioData(this.wavSilencio());
+        const res = await fetch(`${RUTA_BASE}/ui/ui_clic_01.${this.ext}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await this.decodificarConLimite(await res.arrayBuffer(), 2500);
         if (i > 0) console.info(`[audio] decodificador listo (calentado tras ${i + 1} pasadas)`);
         return;
       } catch {
-        await new Promise(r => setTimeout(r, 400));
+        await new Promise(r => setTimeout(r, 450));
       }
     }
     console.warn('[audio] el decodificador no responde; cada sonido reintentará por su cuenta');
   }
 
-  /** WAV PCM mono 16-bit de silencio (64 muestras) para el calentamiento. */
-  private wavSilencio(): ArrayBuffer {
-    const n = 64;
-    const buf = new ArrayBuffer(44 + n * 2);
-    const v = new DataView(buf);
-    const ascii = (off: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
-    ascii(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); ascii(8, 'WAVE');
-    ascii(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-    v.setUint32(24, 44100, true); v.setUint32(28, 44100 * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-    ascii(36, 'data'); v.setUint32(40, n * 2, true);
-    return buf;
+  /** decodeAudioData con límite de tiempo: en Chromium sin dispositivo de audio
+   *  la promesa puede quedarse colgada; la carrera la convierte en error y reintento. */
+  private decodificarConLimite(ab: ArrayBuffer, ms: number): Promise<AudioBuffer> {
+    let temporizador: ReturnType<typeof setTimeout> | undefined;
+    const limite = new Promise<never>((_, rej) => {
+      temporizador = setTimeout(() => rej(new Error(`timeout ${ms} ms`)), ms);
+    });
+    return Promise.race([this.ctx!.decodeAudioData(ab), limite]).finally(() => clearTimeout(temporizador));
   }
+
 
   reanudar() {
     if (!this.ctx) return;
@@ -184,14 +185,18 @@ export class AudioManager {
   private async cargar(ruta: string): Promise<AudioBuffer | null> {
     if (this.buffers.has(ruta)) return this.buffers.get(ruta)!;
     if (!this.ctx) { console.warn(`[audio] cargar sin contexto: ${ruta}`); return null; }
-    // pasadas con esperas crecientes: algunos decodificadores tardan en arrancar
+    // reintentos con ESPERA EXPONENCIAL: bajo carga (WebGL + audio por software)
+    // el decodificador rechaza transitoriamente archivos grandes; con paciencia
+    // acaba entrando. Alternar formato preferido/alterno.
     const alt = this.ext === 'ogg' ? 'mp3' : 'ogg';
     const pasadas: { ext: string; espera: number }[] = [
       { ext: this.ext, espera: 0 },
-      { ext: this.ext, espera: 400 },
-      { ext: alt, espera: 400 },
-      { ext: this.ext, espera: 900 },
-      { ext: alt, espera: 900 },
+      { ext: this.ext, espera: 300 },
+      { ext: alt, espera: 700 },
+      { ext: this.ext, espera: 1500 },
+      { ext: alt, espera: 3000 },
+      { ext: this.ext, espera: 5000 },
+      { ext: alt, espera: 8000 },
     ];
     let ultimoError: unknown = null;
     for (const p of pasadas) {
@@ -216,7 +221,7 @@ export class AudioManager {
   private async intentoFetch(ruta: string, ext: string): Promise<AudioBuffer> {
     const res = await fetch(`${RUTA_BASE}${ruta}.${ext}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await this.ctx!.decodeAudioData(await res.arrayBuffer());
+    return await this.decodificarConLimite(await res.arrayBuffer(), 6000);
   }
 
   /** Reproduce un SFX/UI con capas (chasquido + cuerpo) y tono ±5 %. */

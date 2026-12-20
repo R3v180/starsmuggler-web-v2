@@ -27,8 +27,10 @@ agent-browser find role button click --name "NUEVA PARTIDA" >/dev/null 2>&1
 agent-browser wait 700
 agent-browser eval "document.querySelectorAll('.arranque').length" 2>/dev/null
 
-# 3) arranque PIRATA (tarjeta 2: NAVE ARMADA)
+# 3) arranque PIRATA (tarjeta 2: NAVE ARMADA) + hueco de guardado
 agent-browser find text "NAVE ARMADA" click >/dev/null 2>&1
+agent-browser wait 600
+agent-browser find text "EMPEZAR AQUÍ" click >/dev/null 2>&1
 agent-browser wait 5000
 
 # 4) vuelo: acelerar + girar + disparar + habilidades
