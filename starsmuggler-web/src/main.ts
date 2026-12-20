@@ -14,6 +14,8 @@ async function main() {
     await audio.init();
     audio.reanudar();
     audio.musica('menu');
+    const est = audio.estado();
+    console.info(`[audio] activado al primer gesto: ctx=${est.ctxState} · buffers=${est.buffers} · voces=${est.voces}`);
     window.removeEventListener('pointerdown', activarAudio);
     window.removeEventListener('keydown', activarAudio);
   };

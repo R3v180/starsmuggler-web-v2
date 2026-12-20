@@ -562,7 +562,8 @@ export class Menus {
       <tr><td>X</td><td>Soltar 20 % de la carga</td></tr>
       <tr><td>F</td><td>Interactuar (atracar / saltar)</td></tr>
       <tr><td>M</td><td>Carta estelar</td></tr>
-      <tr><td>ESC</td><td>Pausa</td></tr>`;
+      <tr><td>N</td><td>Silenciar / activar música</td></tr>
+      <tr><td>ESC</td><td>Pausa (volúmenes también en pausa → OPCIONES)</td></tr>`;
     p.appendChild(tabla);
     p.appendChild(this.boton('VOLVER', onCerrar, 'mini'));
   }

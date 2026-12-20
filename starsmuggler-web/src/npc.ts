@@ -290,7 +290,12 @@ export class Npc implements Impactable {
       .applyAxisAngle(new THREE.Vector3(1, 0, 0), rand(-0.028, 0.028));
     const origen = this.pos.clone().addScaledVector(delante, this.radio + 4);
     proyectiles.disparar(origen, dirFinal, 'npc', this.def.dps * 0.6, 240, alcance, this.faccion);
-    if (this.pos.distanceTo(jugadorImpactable?.pos ?? new THREE.Vector3()) < 720) audio.laserEnemigo();
+    // audio posicional: la patrulla suena distinta (láser de policía)
+    const cerca = this.pos.distanceTo(jugadorImpactable?.pos ?? new THREE.Vector3()) < 1500;
+    if (cerca) {
+      if (this.faccion === 'policia') audio.laserPatrulla(this.pos);
+      else audio.laserEnemigo(this.pos);
+    }
     vfx.destello(origen, 1.5, this.faccion === 'policia' ? 0x6fb4ff : 0xff7050, 0.1);
   }
 }

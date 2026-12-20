@@ -1,10 +1,12 @@
 /* ============================================================
    StarSmuggler Web — Gestor de audio (Web Audio API)
    - Buses: master, sfx, ui, música (volúmenes en opciones)
-   - Variantes aleatorias con tono ±5 %
+   - Variantes aleatorias con tono ±5 % + capas (chasquido+cuerpo)
    - Bucles (motor, tractor) modulados por velocidad
-   - Música con "huecos": si falta la pista → silencio o colchón
-     procedural sutil (mejora)
+   - Música con "huecos": si falta la pista → silencio (sin colchón)
+   - Ducking de música bajo alarmas · audio posicional
+   - Límite de voces simultáneas (evita saturación)
+   - Estado del audio consultable (HUD/consola) y registro de fallos
    ============================================================ */
 
 type Bus = 'sfx' | 'ui' | 'music';
@@ -23,6 +25,46 @@ function extensionSoportada(): 'ogg' | 'mp3' {
   return 'ogg';
 }
 
+/** Estado del audio visible para depuración y HUD. */
+export interface EstadoAudio {
+  ctxState: string;          // 'running' | 'suspended' | 'closed' | 'sin-init'
+  ext: string;
+  buffers: number;           // archivos cargados
+  fallos: string[];          // archivos que fallaron al cargar
+  voces: number;             // fuentes sonando ahora
+  ultimaMusica: string;
+}
+let fallosCarga: string[] = [];
+
+const MAX_VOCES = 24;        // límite de voces simultáneas
+let vocesActivas = 0;
+
+/** Cola de decodificación serializada: en navegadores sin GPU (headless y móviles
+ *  justos) los decodeAudioData concurrentes compiten con la carga de GLB/imagen
+ *  y fallan con EncodingError; uno a la vez + reintento es robusto. */
+class ColaDecode {
+  private cola: (() => Promise<void>)[] = [];
+  private corriendo = false;
+  encolar<T>(tarea: () => Promise<T>): Promise<T> {
+    return new Promise<T>((res, rej) => {
+      this.cola.push(async () => {
+        try { res(await tarea()); } catch (e) { rej(e); }
+      });
+      void this.pasar();
+    });
+  }
+  private async pasar(): Promise<void> {
+    if (this.corriendo) return;
+    this.corriendo = true;
+    while (this.cola.length) {
+      const tarea = this.cola.shift()!;
+      try { await tarea(); } catch { /* el rechazo ya se propagó */ }
+    }
+    this.corriendo = false;
+  }
+}
+const colaDecode = new ColaDecode();
+
 export class AudioManager {
   ctx: AudioContext | null = null;
   master: GainNode | null = null;
@@ -35,11 +77,13 @@ export class AudioManager {
   private musActual: PistaLoop | null = null;
   private musNombre = '';
   private musDeseada = '';
-  private colchon: { osc: OscillatorNode[]; gain: GainNode } | null = null;
 
   // loops de efecto (motor, tractor)
   private motor: PistaLoop | null = null;
   private tractor: PistaLoop | null = null;
+
+  // ducking de música bajo alarmas
+  private duckUntil = 0;
 
   async init() {
     if (this.ctx) return;
@@ -47,15 +91,37 @@ export class AudioManager {
     this.ext = extensionSoportada();
     const master = this.ctx.createGain();
     const comp = this.ctx.createDynamicsCompressor();
-    comp.threshold.value = -18; comp.knee.value = 20; comp.ratio.value = 6;
+    // compresor suave: solo protege picos, no aplasta el conjunto
+    comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 3;
+    comp.attack.value = 0.004; comp.release.value = 0.18;
     master.connect(comp).connect(this.ctx.destination);
     this.master = master;
     const mk = () => { const g = this.ctx!.createGain(); g.connect(master); return g; };
     this.buses = { sfx: mk(), ui: mk(), music: mk() };
     this.aplicarVolumenes();
+    console.info(`[audio] contexto iniciado (${this.ctx.state}), formato preferido: ${this.ext}`);
   }
 
-  reanudar() { if (this.ctx?.state === 'suspended') this.ctx.resume(); }
+  reanudar() {
+    if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().then(() => {
+        console.info('[audio] contexto reanudado');
+      }).catch((e) => console.warn('[audio] fallo al reanudar', e));
+    }
+  }
+
+  /** Estado consultable (HUD de pausa + depuración). */
+  estado(): EstadoAudio {
+    return {
+      ctxState: this.ctx ? this.ctx.state : 'sin-init',
+      ext: this.ext,
+      buffers: this.buffers.size,
+      fallos: [...fallosCarga],
+      voces: vocesActivas,
+      ultimaMusica: this.musNombre,
+    };
+  }
 
   setVol(bus: Bus | 'master', v: number) {
     if (bus === 'master') this.vol.master = v;
@@ -67,36 +133,52 @@ export class AudioManager {
     this.master!.gain.value = this.vol.master;
     this.buses.sfx.gain.value = this.vol.sfx;
     this.buses.ui.gain.value = this.vol.ui;
-    this.buses.music.gain.value = this.vol.music * 0.7; // música bajo SFX
+    // música ~12 dB por debajo de efectos (0.25 en lineal)
+    this.buses.music.gain.value = this.vol.music * 0.25 * this.duck();
+  }
+  private duck(): number {
+    if (!this.ctx) return 1;
+    return this.ctx.currentTime < this.duckUntil ? 0.4 : 1; // −8 dB con alarma
   }
 
   private async cargar(ruta: string): Promise<AudioBuffer | null> {
     if (this.buffers.has(ruta)) return this.buffers.get(ruta)!;
-    try {
-      const res = await fetch(`${RUTA_BASE}${ruta}.${this.ext}`);
-      if (!res.ok) throw new Error(String(res.status));
-      const buf = await res.arrayBuffer();
-      const audio = await this.ctx!.decodeAudioData(buf);
-      this.buffers.set(ruta, audio);
-      return audio;
-    } catch {
-      // reintento con la otra extensión
+    if (!this.ctx) { console.warn(`[audio] cargar sin contexto: ${ruta}`); return null; }
+    // pasadas: formato preferido → reintento retardado → formato alterno → reintento.
+    // Todo serializado por la cola de decodificación.
+    const exts = [this.ext, this.ext === 'ogg' ? 'mp3' : 'ogg'];
+    const intentos: (() => Promise<AudioBuffer>)[] = [];
+    for (const e of exts) {
+      intentos.push(() => this.intentoFetch(ruta, e));
+      intentos.push(() => new Promise(r => setTimeout(r, 350)).then(() => this.intentoFetch(ruta, e)));
+    }
+    for (const intento of intentos) {
       try {
-        const otra = this.ext === 'ogg' ? 'mp3' : 'ogg';
-        const res = await fetch(`${RUTA_BASE}${ruta}.${otra}`);
-        if (!res.ok) throw new Error(String(res.status));
-        const audio = await this.ctx!.decodeAudioData(await res.arrayBuffer());
+        const audio = await colaDecode.encolar(intento);
         this.buffers.set(ruta, audio);
         return audio;
       } catch {
-        return null; // hueco sin archivo → silencio discreto
+        // siguiente pasada
       }
     }
+    const msg = `${ruta}.${this.ext}`;
+    if (!fallosCarga.includes(msg)) {
+      fallosCarga.push(msg);
+      console.warn(`[audio] no se pudo cargar ni reproducir: ${msg}`);
+    }
+    return null;
   }
 
-  /** Reproduce un SFX/UI. variantes: ['sfx/laser_jugador_01', ...] */
-  async play(base: string, variantes: string[], bus: Bus = 'sfx', vol = 1) {
-    if (!this.ctx) return;
+  private async intentoFetch(ruta: string, ext: string): Promise<AudioBuffer> {
+    const res = await fetch(`${RUTA_BASE}${ruta}.${ext}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await this.ctx!.decodeAudioData(await res.arrayBuffer());
+  }
+
+  /** Reproduce un SFX/UI con capas (chasquido + cuerpo) y tono ±5 %. */
+  async play(base: string, variantes: string[], bus: Bus = 'sfx', vol = 1, pos?: THREEPos) {
+    if (!this.ctx || !this.buses) return;
+    if (vocesActivas >= MAX_VOCES) return; // límite de voces: protege la mezcla
     const v = variantes[Math.floor(Math.random() * variantes.length)];
     const buf = await this.cargar(v);
     if (!buf) return;
@@ -105,26 +187,56 @@ export class AudioManager {
     src.playbackRate.value = 0.95 + Math.random() * 0.1; // ±5 %
     const g = this.ctx.createGain();
     g.gain.value = vol;
-    src.connect(g).connect(this.buses![bus]);
+    let salida: AudioNode = g;
+    if (pos) {
+      // audio posicional: PannerNode HRTF-lite para disparos/explosiones de NPC
+      const panner = this.ctx.createPanner();
+      panner.panningModel = 'equalpower';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = 40;
+      panner.maxDistance = 2600;
+      panner.positionX.value = pos.x; panner.positionY.value = pos.y; panner.positionZ.value = pos.z;
+      g.connect(panner);
+      salida = panner;
+    }
+    src.connect(g);
+    salida.connect(this.buses[bus]);
     src.start();
-    src.onended = () => { src.disconnect(); g.disconnect(); };
+    vocesActivas++;
+    src.onended = () => { vocesActivas--; src.disconnect(); g.disconnect(); };
   }
 
-  // ---------- SFX concretos ----------
-  laserJugador() { this.play('laser_jugador', ['sfx/laser_jugador_01', 'sfx/laser_jugador_02', 'sfx/laser_jugador_03'], 'sfx', 0.5); }
-  laserEnemigo() { this.play('laser_enemigo', ['sfx/laser_enemigo_01', 'sfx/laser_enemigo_02'], 'sfx', 0.4); }
-  iones() { this.play('canon_iones', ['sfx/canon_iones_01', 'sfx/canon_iones_02'], 'sfx', 0.75); }
-  impactoEscudo() { this.play('impacto_escudo', ['sfx/impacto_escudo_01', 'sfx/impacto_escudo_02', 'sfx/impacto_escudo_03'], 'sfx', 0.45); }
-  impactoCasco() { this.play('impacto_casco', ['sfx/impacto_casco_01', 'sfx/impacto_casco_02', 'sfx/impacto_casco_03'], 'sfx', 0.5); }
-  explosionPeq() { this.play('explosion_pequena', ['sfx/explosion_pequena_01', 'sfx/explosion_pequena_02'], 'sfx', 0.8); }
-  explosionGrande() { this.play('explosion_grande', ['sfx/explosion_grande_01', 'sfx/explosion_grande_02'], 'sfx', 1); }
+  // ---------- SFX concretos (variantes nuevas CC0 + antiguas de respaldo) ----------
+  laserJugador() {
+    this.play('laser_jugador', [
+      'sfx/laser_jugador_n1', 'sfx/laser_jugador_n2', 'sfx/laser_jugador_n3', 'sfx/laser_jugador_n4',
+      'sfx/laser_jugador_n5', 'sfx/laser_jugador_n6', 'sfx/laser_jugador_n7', 'sfx/laser_jugador_n8',
+    ], 'sfx', 0.62);
+  }
+  laserEnemigo(pos?: THREEPos) {
+    this.play('laser_enemigo', ['sfx/laser_enemigo_n1', 'sfx/laser_enemigo_n2', 'sfx/laser_enemigo_n3'], 'sfx', 0.5, pos);
+  }
+  laserPatrulla(pos?: THREEPos) {
+    this.play('laser_patrulla', ['sfx/laser_patrulla_n1', 'sfx/laser_patrulla_n2', 'sfx/laser_patrulla_n3'], 'sfx', 0.5, pos);
+  }
+  torreta() {
+    this.play('torreta', ['sfx/torreta_n1', 'sfx/torreta_n2'], 'sfx', 0.42);
+  }
+  iones() { this.play('canon_iones', ['sfx/ion_n1', 'sfx/ion_n2', 'sfx/ion_n3'], 'sfx', 0.7); }
+  impactoEscudo() { this.play('impacto_escudo', ['sfx/escudo_n1', 'sfx/escudo_n2', 'sfx/escudo_n3'], 'sfx', 0.5); }
+  impactoCasco() { this.play('impacto_casco', ['sfx/casco_n1', 'sfx/casco_n2', 'sfx/casco_n3'], 'sfx', 0.55); }
+  explosionPeq(pos?: THREEPos) { this.play('explosion_pequena', ['sfx/explosion_pequena_01', 'sfx/explosion_pequena_02'], 'sfx', 0.8, pos); }
+  explosionGrande(pos?: THREEPos) { this.play('explosion_grande', ['sfx/explosion_grande_01', 'sfx/explosion_grande_02'], 'sfx', 1, pos); }
   boost() { this.play('boost', ['sfx/boost_propulsion_01', 'sfx/boost_propulsion_02'], 'sfx', 0.5); }
   salto() { this.play('salto', ['sfx/salto_hiperespacial_01', 'sfx/salto_hiperespacial_02'], 'sfx', 0.9); }
   ping() { this.play('escaner_ping', ['sfx/escaner_ping_01', 'sfx/escaner_ping_02'], 'sfx', 0.55); }
   atraque() { this.play('atraque', ['sfx/atraque_estacion_01', 'sfx/atraque_estacion_02'], 'sfx', 0.8); }
   despegue() { this.play('despegue', ['sfx/despegue_estacion_01', 'sfx/despegue_estacion_02'], 'sfx', 0.8); }
   recoger() { this.play('recoger', ['ui/ui_recoger_contenedor_01', 'ui/ui_recoger_contenedor_02'], 'ui', 0.7); }
-  alarma() { this.play('alarma', ['ui/ui_alarma_patrulla_01'], 'ui', 0.65); }
+  alarma() {
+    this.duckUntil = (this.ctx?.currentTime ?? 0) + 2.5; // ducking de música
+    this.play('alarma', ['ui/ui_alarma_patrulla_01'], 'ui', 0.7);
+  }
   avisoCalor() { this.play('aviso', ['ui/ui_aviso_calor_01'], 'ui', 0.6); }
   notificacion() { this.play('notificacion', ['ui/ui_notificacion_contrato_01'], 'ui', 0.65); }
   // UI
@@ -134,24 +246,27 @@ export class AudioManager {
   error() { this.play('error', ['ui/ui_error_01', 'ui/ui_error_02'], 'ui', 0.55); }
   comercio() { this.play('comercio', ['ui/ui_comercio_01', 'ui/ui_comercio_02'], 'ui', 0.6); }
 
-  // ---------- MOTOR (loop con tono variable) ----------
+  // ---------- MOTOR (loop con tono variable, más suave) ----------
   async motorOn() {
     if (!this.ctx || this.motor) return;
-    const buf = await this.cargar('sfx/motor_loop_01');
+    const buf = await this.cargar('sfx/motor_nuevo_01') ?? await this.cargar('sfx/motor_loop_01');
     if (!buf) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf; src.loop = true;
     const g = this.ctx.createGain(); g.gain.value = 0;
-    src.connect(g).connect(this.buses!.sfx);
+    // filtro suave para redondear el zumbido del loop
+    const filtro = this.ctx.createBiquadFilter();
+    filtro.type = 'lowpass'; filtro.frequency.value = 1400;
+    src.connect(filtro).connect(g).connect(this.buses!.sfx);
     src.start();
     this.motor = { source: src, gain: g };
   }
   motorActualizar(relVel: number, boost: boolean) {
     if (!this.motor || !this.ctx) return;
     const t = this.ctx.currentTime;
-    const vol = 0.12 + Math.min(1, relVel) * 0.3 + (boost ? 0.18 : 0);
-    this.motor.gain.gain.setTargetAtTime(vol, t, 0.1);
-    this.motor.source.playbackRate.setTargetAtTime(0.85 + relVel * 0.4 + (boost ? 0.25 : 0), t, 0.15);
+    const vol = 0.06 + Math.min(1, relVel) * 0.16 + (boost ? 0.1 : 0);
+    this.motor.gain.gain.setTargetAtTime(vol, t, 0.12);
+    this.motor.source.playbackRate.setTargetAtTime(0.8 + relVel * 0.35 + (boost ? 0.2 : 0), t, 0.15);
   }
   motorOff() {
     if (this.motor) { try { this.motor.source.stop(); } catch {} this.motor = null; }
@@ -164,7 +279,7 @@ export class AudioManager {
     if (!buf) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf; src.loop = true;
-    const g = this.ctx.createGain(); g.gain.value = 0.35;
+    const g = this.ctx.createGain(); g.gain.value = 0.3;
     src.connect(g).connect(this.buses!.sfx);
     src.start();
     this.tractor = { source: src, gain: g };
@@ -173,8 +288,17 @@ export class AudioManager {
     if (this.tractor) { try { this.tractor.source.stop(); } catch {} this.tractor = null; }
   }
 
+  /** Silencia/activa la música (tecla N). */
+  muteMusica(m: boolean) {
+    if (!this.buses || !this.ctx) return;
+    this.buses.music.gain.setTargetAtTime(m ? 0 : this.vol.music * 0.25, this.ctx.currentTime, 0.2);
+    this.musicaMuteada = m;
+  }
+  musicaMuteada = false;
+
   // ---------- MÚSICA ----------
-  /** Cambia la pista de música con fundido. nombres: menu | peligroso | combate | seguro | negro */
+  /** Cambia la pista de música con fundido. nombres: menu | peligroso | combate | seguro | negro.
+   *  Si falta el archivo: silencio (nada de zumbidos procedurales). */
   async musica(nombre: string) {
     this.musDeseada = nombre;
     if (nombre === this.musNombre) return;
@@ -183,30 +307,28 @@ export class AudioManager {
       menu: ['music/musica_menu_principal'],
       peligroso: ['music/musica_sector_peligroso'],
       combate: ['music/musica_combate_01', 'music/musica_combate_02'],
-      seguro: [],   // pendiente en el catálogo → colchón procedural
-      negro: [],    // pendiente → colchón procedural oscuro
+      // huecos listos para soltar archivos por nombre:
+      seguro: ['music/musica_sector_seguro'],
+      negro: ['music/musica_sector_negro'],
       silencio: [],
     };
     const opciones = rutas[nombre] ?? [];
     const ruta = opciones.length ? opciones[Math.floor(Math.random() * opciones.length)] : '';
     let buf: AudioBuffer | null = null;
     if (ruta) buf = await this.cargar(ruta);
+    this.pararMusica(1.5);
     if (!buf) {
-      // Hueco sin archivo: colchón procedural sutil o silencio
-      this.pararMusica(1.2);
-      if (nombre === 'seguro' || nombre === 'negro') this.iniciarColchon(nombre === 'negro');
+      // Hueco sin archivo → silencio (el sistema ya está listo por nombre)
       this.musNombre = nombre;
       return;
     }
-    this.pararMusica(1.5);
-    this.detenerColchon();
     const src = this.ctx.createBufferSource();
     src.buffer = buf; src.loop = true;
     const g = this.ctx.createGain();
     g.gain.value = 0;
     src.connect(g).connect(this.buses!.music);
     src.start();
-    g.gain.setTargetAtTime(1, this.ctx.currentTime, 0.8);
+    g.gain.setTargetAtTime(this.musicaMuteada ? 0 : 1, this.ctx.currentTime, 0.8);
     this.musActual = { source: src, gain: g };
     this.musNombre = nombre;
   }
@@ -219,42 +341,9 @@ export class AudioManager {
       this.musActual = null;
     }
   }
-
-  /** Colchón generativo sutil para huecos de música sin archivo. */
-  private iniciarColchon(oscuro: boolean) {
-    if (!this.ctx || this.colchon) return;
-    const g = this.ctx.createGain();
-    g.gain.value = 0;
-    const filtro = this.ctx.createBiquadFilter();
-    filtro.type = 'lowpass'; filtro.frequency.value = oscuro ? 300 : 600;
-    g.connect(filtro).connect(this.buses!.music);
-    const freqs = oscuro ? [55, 55.6, 110.3] : [82.4, 82.9, 164.8, 246.9];
-    const oscs: OscillatorNode[] = [];
-    for (const f of freqs) {
-      const o = this.ctx.createOscillator();
-      o.type = 'sine'; o.frequency.value = f;
-      const og = this.ctx.createGain(); og.gain.value = 0.5 / freqs.length;
-      o.connect(og).connect(g);
-      o.start();
-      oscs.push(o);
-    }
-    // LFO de movimiento
-    const lfo = this.ctx.createOscillator();
-    lfo.frequency.value = 0.07;
-    const lfoG = this.ctx.createGain(); lfoG.gain.value = 120;
-    lfo.connect(lfoG).connect(filtro.frequency);
-    lfo.start();
-    oscs.push(lfo);
-    g.gain.setTargetAtTime(oscuro ? 0.35 : 0.3, this.ctx.currentTime, 2);
-    this.colchon = { osc: oscs, gain: g };
-  }
-  private detenerColchon() {
-    if (!this.colchon) return;
-    const { osc, gain } = this.colchon;
-    gain.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.6);
-    setTimeout(() => { osc.forEach(o => { try { o.stop(); } catch {} }); }, 1800);
-    this.colchon = null;
-  }
 }
+
+/** posición para el PannerNode (compatible con THREE.Vector3) */
+export interface THREEPos { x: number; y: number; z: number }
 
 export const audio = new AudioManager();

@@ -663,6 +663,12 @@ export class Game {
         }
         return;
       }
+      if (ev.code === 'KeyN') {
+        // N silencia/activa la música (M ya es el mapa)
+        audio.muteMusica(!audio.musicaMuteada);
+        this.hud.toast(audio.musicaMuteada ? 'Música silenciada (N para activar)' : 'Música activada');
+        return;
+      }
       if (!this.volando || !this.player) return;
       switch (ev.code) {
         case 'KeyF': this.interactuar(); break;
@@ -840,7 +846,7 @@ export class Game {
     const e = this.estado!;
     npc.muerto = true;
     this.vfx.explosión(npc.pos.clone(), npc.def.casco > 150 ? 2.2 : 1.4, 0xffc040);
-    audio.explosionGrande();
+    audio.explosionGrande(npc.pos);
     // botín
     if (npc.faccion === 'comerciantes') {
       this.gestor.soltarBotin(npc, rand(0.3, 0.6));
@@ -1142,7 +1148,7 @@ export class Game {
     const dir = hostil.pos.clone().sub(p.pos).normalize();
     const origen = p.pos.clone().addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(p.grupo.quaternion), 3);
     this.proyectiles.disparar(origen, dir, 'jugador', ARMAS.torreta_defensa.dano!, 280, ARMAS.torreta_defensa.alcance, 'jugador');
-    audio.laserJugador();
+    audio.torreta();
   }
 
   private actualizarTractor(dt: number, p: Player, e: Estado) {
