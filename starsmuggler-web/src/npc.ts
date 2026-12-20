@@ -67,6 +67,8 @@ export class Npc implements Impactable {
   enginePotencia = 0;
   atacadoUnaVez = false;
   ultimoGolpeador: 'jugador' | 'npc' | null = null;
+  flashEscudo = 0;         // destello de la burbuja al recibir impacto
+  escudoBajadoAvisado = false;
 
   constructor(def: NpcDef, modelo: NaveModelo, pos: THREE.Vector3) {
     this.def = def;
@@ -242,6 +244,40 @@ export class Npc implements Impactable {
       if (this.smokeTimer <= 0) { vfx.humoDano(this.pos.clone(), 1); this.smokeTimer = 0.14; }
     }
 
+    // burbuja de escudo fresnel (visible al recibir impactos)
+    if (this.flashEscudo > 0) {
+      this.flashEscudo = Math.max(0, this.flashEscudo - dt * 1.6);
+      if (!this.meshEscudo) {
+        const geo = new THREE.SphereGeometry(this.radio * 1.55, 16, 12);
+        const mat = new THREE.ShaderMaterial({
+          transparent: true, depthWrite: false, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          uniforms: { uIntensidad: { value: 0 } },
+          vertexShader: `
+            varying vec3 vN; varying vec3 vV;
+            void main(){
+              vN = normalize(normalMatrix * normal);
+              vec4 mv = modelViewMatrix * vec4(position,1.0);
+              vV = normalize(-mv.xyz);
+              gl_Position = projectionMatrix * mv;
+            }`,
+          fragmentShader: `
+            uniform float uIntensidad; varying vec3 vN; varying vec3 vV;
+            void main(){
+              float f = pow(1.0 - abs(dot(vN, vV)), 2.0);
+              gl_FragColor = vec4(vec3(0.45,0.8,1.0), f * uIntensidad);
+            }`,
+        });
+        this.meshEscudo = new THREE.Mesh(geo, mat);
+        this.meshEscudo.frustumCulled = false;
+        this.grupo.add(this.meshEscudo);
+      }
+      (this.meshEscudo.material as THREE.ShaderMaterial).uniforms.uIntensidad.value = this.flashEscudo;
+      this.meshEscudo.visible = true;
+    } else if (this.meshEscudo) {
+      this.meshEscudo.visible = false;
+    }
+
     this.enginePotencia = THREE.MathUtils.clamp(this.vel.length() / this.def.vel_max, 0, 1.3);
     actualizarGlows(this.modelo, this.enginePotencia, this.estado === 'huir');
     const atrasLocal = this.modelo.motores[0] ?? new THREE.Vector3(0, 0, this.radio);
@@ -251,6 +287,8 @@ export class Npc implements Impactable {
 
   /** botín soltado que este NPC acaba de recoger (lo consume el juego) */
   recogerSoltada: BotinContenedor | null = null;
+  /** burbuja de escudo (solo visible al recibir impacto) */
+  meshEscudo: THREE.Mesh | null = null;
 
   private puertaMasCercana(puertas: Puerta[]): Puerta | null {
     let mejor: Puerta | null = null, d = Infinity;

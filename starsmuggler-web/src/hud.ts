@@ -100,6 +100,26 @@ export class Hud {
   hints(texto: string) {
     $('hud-hints').innerHTML = texto;
   }
+
+  /** Marcador de acierto en la mirilla: escudo (cian) / casco (ámbar) / destrucción (rojo). */
+  hitmarker(tipo: 'escudo' | 'casco' | 'destrozado') {
+    const el = $('hitmarker');
+    el.className = tipo === 'destrozado' ? 'destrozado' : tipo;
+    el.innerHTML = '<span></span><span></span><span></span><span></span>';
+    // reiniciar animación
+    el.classList.remove('mostrar');
+    void el.offsetWidth;
+    el.classList.add('mostrar');
+  }
+
+  /** Lead marker (punto de adelanto) en la posición dada de pantalla; null = ocultar. */
+  lead(x: number | null, y?: number) {
+    const el = $('reticle-lead');
+    if (x === null || x === undefined) { el.style.display = 'none'; return; }
+    el.style.display = '';
+    el.style.left = `${x - 5}px`;
+    el.style.top = `${(y as number) - 5}px`;
+  }
 }
 
 /* ---------- RADAR ---------- */

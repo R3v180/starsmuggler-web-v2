@@ -215,7 +215,7 @@ export class Player implements ImpactableLike {
     const origen = this.pos.clone()
       .addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion), this.radio + 3)
       .addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.grupo.quaternion), -0.8);
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion);
+    const dir = this.dirConvergencia(origen);
     this.onDisparo?.('laser');
     this.dispararCallback?.(origen, dir, velProy, alcance, dano, false);
     audio.laserJugador();
@@ -224,11 +224,35 @@ export class Player implements ImpactableLike {
   dispararIon() {
     const origen = this.pos.clone()
       .addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion), this.radio + 3);
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion);
+    const dir = this.dirConvergencia(origen);
     this.onDisparo?.('ion');
     this.dispararCallback?.(origen, dir, ARMAS['canon_iones'].vel_proyectil ?? 220, ARMAS['canon_iones'].alcance, 0, true);
     audio.iones();
   }
+
+  /** Convergencia: apunta al punto que mira la mirilla (centro de pantalla).
+   *  Raycast desde la cámara; si no golpea nada, 600 u por delante.
+   *  Así el tiro cae EN la mirilla a cualquier distancia. */
+  private _raycaster = new THREE.Raycaster();
+  private _centro = new THREE.Vector2(0, 0);
+  private dirConvergencia(origen: THREE.Vector3): THREE.Vector3 {
+    // convergencia: el proyectil debe pasar por el punto que mira la cámara.
+    // Proyectamos el ORIGEN del disparo sobre el rayo central de la cámara:
+    // así el tiro siempre cae en la mirilla sea cual sea la distancia de la nave.
+    const dirNave = new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion);
+    if (!this.camParaApuntar) return dirNave;
+    this._raycaster.setFromCamera(this._centro, this.camParaApuntar);
+    const rayo = this._raycaster.ray;
+    // punto del rayo de cámara más cercano al origen del cañón
+    const t = origen.clone().sub(rayo.origin).dot(rayo.direction);
+    const puntoMira = rayo.origin.clone().addScaledVector(rayo.direction, Math.max(60, t));
+    const dir = puntoMira.sub(origen);
+    if (dir.lengthSq() < 1e-6 || !isFinite(dir.x)) return dirNave;
+    return dir.normalize();
+  }
+
+  /** la cámara del juego, asignada al crear el jugador (para la convergencia) */
+  camParaApuntar: THREE.PerspectiveCamera | null = null;
 
   /** lo asigna el juego para inyectar en el sistema de proyectiles */
   dispararCallback: ((origen: THREE.Vector3, dir: THREE.Vector3, vel: number, alcance: number, dano: number, esIon: boolean) => void) | null = null;

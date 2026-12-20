@@ -198,6 +198,7 @@ export class Game {
       this.proyectiles.disparar(origen, dir, 'jugador', dano, vel, alcance, 'jugador', esIon);
     };
     this.player.instalarEntrada(this.canvas);
+    this.player.camParaApuntar = this.cam;
     audio.motorOn();
   }
 
@@ -705,7 +706,17 @@ export class Game {
     e.contramedidas--;
     p.contramedidas = 4;
     this.hud.alerta('CONTRAMEDIDAS DESPLEGADAS', 'cian', 1.6);
-    this.vfx.destello(p.pos.clone(), 6, 0xffffff, 0.4);
+    // bengalas visibles: varios destellos calientes que se alejan de la nave
+    const dirAtras = new THREE.Vector3(0, 0, 1).applyQuaternion(p.grupo.quaternion);
+    for (let i = 0; i < 3; i++) {
+      const off = new THREE.Vector3(rand(-9, 9), rand(-6, 6), rand(-4, 8));
+      const pos = p.pos.clone().add(dirAtras.clone().multiplyScalar(p.radio + 4)).add(off);
+      this.vfx.destello(pos, 5 + i, i === 0 ? 0xfff2c0 : 0xffb060, 0.9 + i * 0.4);
+      this.vfx.luz(pos, 0xffc070, 3, 1.2);
+      for (let j = 0; j < 6; j++) {
+        this.vfx.onda(pos.clone().add(new THREE.Vector3(rand(-2, 2), rand(-2, 2), rand(-2, 2))), 0.6);
+      }
+    }
     audio.avisoCalor();
   }
 
@@ -1028,26 +1039,42 @@ export class Game {
 
     // proyectiles
     const impactables: Impactable[] = [p, ...this.gestor.npcs];
+    this.proyectiles.obstaculos = [
+      ...sector.asteroides,
+      { pos: sector.estacion.pos, radio: 85 },
+    ];
     this.proyectiles.actualizar(dt, impactables, (objetivo, proyectil, pos) => {
       if (objetivo.esJugador) {
         const tipo = p.recibirDano(proyectil.dano, proyectil.esIon, this.vfx);
-        this.proyectiles.fxImpacto(pos, tipo, proyectil.esIon, true);
+        this.proyectiles.fxImpacto(pos, p.pos, tipo, proyectil.esIon, true);
         p.shake = 0.8;
         this.hudFxImpacto();
+        if (tipo === 'escudo') this.escudoT = 1; // destello de la burbuja
       } else {
         const n = objetivo as Npc;
         n.cdRepos = 0;
+        let capa: 'escudo' | 'casco' = 'casco';
         if (proyectil.esIon) {
           this.proyectiles.impactoIon(n, ARMAS.canon_iones.dano_escudo!, ARMAS.canon_iones.dano_casco!);
-          this.proyectiles.fxImpacto(pos, 'casco', true, n.pos.distanceTo(p.pos) < 400);
+          this.proyectiles.fxImpacto(pos, n.pos, 'casco', true, n.pos.distanceTo(p.pos) < 400);
           if (n.motoresOff > 0) this.hud.toast('¡Motores del objetivo incapacitados!');
         } else {
-          const tipo = this.proyectiles.aplicarDano(n, proyectil.dano, false);
-          this.proyectiles.fxImpacto(pos, tipo, false, n.pos.distanceTo(p.pos) < 400);
+          capa = this.proyectiles.aplicarDano(n, proyectil.dano, false);
+          this.proyectiles.fxImpacto(pos, n.pos, capa, false, n.pos.distanceTo(p.pos) < 400);
         }
         if (proyectil.dueño === 'jugador') {
+          // flash de la burbuja de escudo del NPC
+          n.flashEscudo = 1;
+          // marcador de acierto en la mirilla
+          const destruido = n.casco <= 0;
+          this.hud.hitmarker(destruido ? 'destrozado' : proyectil.esIon ? 'casco' : capa);
           n.ultimoGolpeador = 'jugador';
           this.ataqueDeJugador(n);
+          // aviso de escudo caído del objetivo (una vez)
+          if (!proyectil.esIon && capa === 'escudo' && n.escudo <= 0 && !n.escudoBajadoAvisado) {
+            n.escudoBajadoAvisado = true;
+            this.hud.alerta('ESCUDO OBJETIVO CAÍDO', 'cian', 1.6);
+          }
           // pirata que recibe daño huye o ataca
           if (n.faccion === 'piratas' && n.estado === 'patrulla') { n.estado = 'atacar'; n.objetivoJugador = true; }
           if (n.faccion === 'comerciantes' && n.estado === 'ruta') { n.estado = 'huir'; }
@@ -1131,6 +1158,8 @@ export class Game {
     this.radar.dibujar(p.pos, p.grupo.quaternion, this.gestor.npcs, this.gestor.botin, sector.estacion, sector.puertas);
     this.marcadores.actualizar(this.cam, window.innerWidth, window.innerHeight);
     this.actualizarPanelObjetivo(p);
+    this.actualizarLead(p);
+    this.actualizarEscudoVisual(p, dt);
 
     // hints contextuales (tutorial)
     this.actualizarHints(e, p, cercaEst, !!puertaCerca);
@@ -1218,8 +1247,74 @@ export class Game {
     audio.tractorOff();
   }
 
-  private actualizarPanelObjetivo(p: Player) {
-    const panel = document.getElementById('target-panel')!;
+  /** Lead marker: punto de adelanto del objetivo fijado (a donde hay que disparar). */
+  private _leadV = new THREE.Vector3();
+  private _leadProy = new THREE.Vector3();
+  private actualizarLead(p: Player) {
+    const obj = this.objetivoIdx >= 0 ? this.objetivosVisibles[this.objetivoIdx] : null;
+    if (!obj || obj.muerto || !obj.vel) { this.hud.lead(null); return; }
+    // tiempo de vuelo del proyectil del jugador hasta el objetivo
+    const dist = obj.pos.distanceTo(p.pos);
+    const arma = p.naveDef.armas.find(a => a !== 'canon_iones') ?? 'laser_ligero';
+    const velProy = ARMAS[arma]?.vel_proyectil ?? 260;
+    const t = dist / velProy;
+    // punto de adelanto = pos + vel·t (vel de mundo del NPC)
+    this._leadV.copy(obj.vel).multiplyScalar(t).add(obj.pos);
+    this._leadProy.copy(this._leadV).project(this.cam);
+    if (this._leadProy.z > 1) { this.hud.lead(null); return; } // detrás
+    const x = (this._leadProy.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-this._leadProy.y * 0.5 + 0.5) * window.innerHeight;
+    // solo si está razonablemente cerca de la mirilla
+    const dx = x - window.innerWidth / 2, dy = y - window.innerHeight / 2;
+    if (Math.hypot(dx, dy) > Math.min(window.innerWidth, window.innerHeight) * 0.42) { this.hud.lead(null); return; }
+    this.hud.lead(x, y);
+  }
+
+  /** Burbuja de escudo del jugador: fresnel visible al recibir impacto. */
+  private escudoMesh: THREE.Mesh | null = null;
+  private escudoT = 0;
+  private actualizarEscudoVisual(p: Player, dt: number) {
+    if (!this.escudoMesh && p.escudo > 0) {
+      const geo = new THREE.SphereGeometry(p.radio * 1.6, 24, 16);
+      const mat = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uIntensidad: { value: 0 } },
+        vertexShader: `
+          varying vec3 vNormal; varying vec3 vVista;
+          void main(){
+            vNormal = normalize(normalMatrix * normal);
+            vec4 mv = modelViewMatrix * vec4(position,1.0);
+            vVista = normalize(-mv.xyz);
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `
+          uniform float uIntensidad; varying vec3 vNormal; varying vec3 vVista;
+          void main(){
+            float fresnel = pow(1.0 - abs(dot(vNormal, vVista)), 2.2);
+            vec3 col = mix(vec3(0.16,0.5,0.9), vec3(0.5,0.9,1.0), fresnel);
+            gl_FragColor = vec4(col, fresnel * uIntensidad * 0.85);
+          }`,
+      });
+      this.escudoMesh = new THREE.Mesh(geo, mat);
+      this.escudoMesh.frustumCulled = false;
+      this.scene.add(this.escudoMesh);
+    }
+    if (!this.escudoMesh) return;
+    this.escudoMesh.position.copy(p.pos);
+    const mat = this.escudoMesh.material as THREE.ShaderMaterial;
+    // pulso base si el escudo está activo + destello de impacto reciente
+    const activo = p.escudo > 0 ? 1 : 0;
+    const pulso = 0.16 + 0.08 * Math.sin(this.tGlobal * 3.2);
+    mat.uniforms.uIntensidad.value = activo * Math.max(pulso, this.escudoT);
+    this.escudoT = Math.max(0, this.escudoT - dt * 2.2);
+    this.escudoMesh.visible = activo > 0;
+    // la burbuja sigue el tamaño del casco de la nave activa
+    const s = p.radio * 1.6 / (this.escudoMesh.geometry as THREE.SphereGeometry).parameters.radius;
+    this.escudoMesh.scale.setScalar(s);
+  }
+
+  private actualizarPanelObjetivo(p: Player) {    const panel = document.getElementById('target-panel')!;
     let obj: Npc | null = null;
     if (this.objetivoIdx >= 0 && this.objetivosVisibles[this.objetivoIdx] && !this.objetivosVisibles[this.objetivoIdx].muerto) {
       obj = this.objetivosVisibles[this.objetivoIdx];

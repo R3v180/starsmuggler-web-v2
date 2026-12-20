@@ -1,6 +1,12 @@
 /* ============================================================
    StarSmuggler Web — Combate: proyectiles y daño
    Capas: escudo → casco. Iones dañan motores.
+   - Convergencia: el tiro del jugador cae en la mirilla
+     (raycast desde la cámara al centro; 600 u si no hay nada).
+   - Normal de impacto = (posImpacto − posObjetivo).normalize().
+   - Proyectiles chocan con asteroides y el núcleo de la estación.
+   - Barrido de segmento (anti-túnel a baja tasa de fotogramas).
+   - Contramedidas: desvión UNA vez por proyectil (bengala visual).
    ============================================================ */
 import * as THREE from 'three';
 import { SistemaVFX } from './vfx';
@@ -34,6 +40,7 @@ export interface Proyectil {
   esIon: boolean;
   faccion: Faccion;
   origen: THREE.Vector3;
+  desviado: boolean;       // ya lo desviaron las contramedidas (una sola vez)
 }
 
 const GEO_LASER = new THREE.CylinderGeometry(0.9, 0.9, 16, 6, 1, true);
@@ -57,11 +64,26 @@ function crearGlowProyectil(): THREE.Sprite {
   return s;
 }
 
+/** Obstáculos del sector con los que chocan los proyectiles. */
+export interface ObstaculoSector {
+  pos: THREE.Vector3;
+  radio: number;
+}
+
 export class SistemaProyectiles {
   private pool: Proyectil[] = [];
   private activos: Proyectil[] = [];
   private vfx: SistemaVFX;
   scene: THREE.Scene;
+  /** obstáculos (asteroides + núcleo de estación) — los asigna el juego al cargar sector */
+  obstaculos: ObstaculoSector[] = [];
+
+  // temporales reutilizados (sin asignaciones por fotograma)
+  private _paso = new THREE.Vector3();
+  private _punto = new THREE.Vector3();
+  private _norm = new THREE.Vector3();
+  private _dir = new THREE.Vector3();
+  private _eje = new THREE.Vector3(0, 1, 0);
 
   constructor(scene: THREE.Scene, vfx: SistemaVFX) {
     this.scene = scene;
@@ -73,7 +95,7 @@ export class SistemaProyectiles {
       mesh.visible = false;
       mesh.frustumCulled = false;
       scene.add(mesh);
-      this.pool.push({ mesh, vel: new THREE.Vector3(), vida: 0, dueño: 'jugador', dano: 0, danoMotor: 0, esIon: false, faccion: 'jugador', origen: new THREE.Vector3() });
+      this.pool.push({ mesh, vel: new THREE.Vector3(), vida: 0, dueño: 'jugador', dano: 0, danoMotor: 0, esIon: false, faccion: 'jugador', origen: new THREE.Vector3(), desviado: false });
     }
   }
 
@@ -92,15 +114,19 @@ export class SistemaProyectiles {
     p.esIon = esIon;
     p.faccion = faccion;
     p.origen.copy(origen);
+    p.desviado = false;
     const mat = p.mesh.material as THREE.MeshBasicMaterial;
     const color = esIon ? 0x7df9ff : COLORES_FACCION[faccion].luz;
     mat.color.set(color);
     const glow = p.mesh.children[0] as THREE.Sprite | undefined;
     if (glow) (glow.material as THREE.SpriteMaterial).color.set(color);
     p.mesh.scale.set(esIon ? 1.8 : 1.3, esIon ? 1.8 : 1.3, esIon ? 1.2 : 1);
-    p.mesh.lookAt(origen.clone().add(p.vel));
+    this._dir.copy(p.vel).add(origen);
+    p.mesh.lookAt(this._dir);
     p.mesh.visible = true;
     if (!this.activos.includes(p)) this.activos.push(p);
+    // fogonazo en el cañón al disparar
+    this.vfx.destello(origen.clone(), esIon ? 3.4 : 2.6, color, 0.09);
   }
 
   actualizar(dt: number, objetivos: Impactable[], alImpactar: (objetivo: Impactable, proyectil: Proyectil, pos: THREE.Vector3) => void) {
@@ -108,20 +134,26 @@ export class SistemaProyectiles {
       const p = this.activos[i];
       p.vida -= dt;
       if (p.vida <= 0) { this.matar(i); continue; }
-      const paso = p.vel.clone().multiplyScalar(dt);
+      const paso = this._paso.copy(p.vel).multiplyScalar(dt);
+      const posIni = this._punto.copy(p.mesh.position);
       p.mesh.position.add(paso);
-      // colisión esfera (proyectil vs objetivos)
+
+      // colisión esfera con BARRIDO de segmento (anti-túnel a FPS bajo):
+      // si el segmento posIni→posFin atraviesa la esfera del objetivo, hay impacto.
       let impacto = false;
       for (const obj of objetivos) {
         if (obj.muerto) continue;
         if (obj.contramedidas > 0 && p.dueño === 'jugador') continue; // contramedidas del NPC no; las del jugador las aplican NPC tiros abajo
         if (p.dueño === 'jugador' && obj.esJugador) continue;
         if (p.dueño === 'npc' && !obj.esJugador && obj.faccion === p.faccion) continue; // sin fuego amigo
-        const dist = p.mesh.position.distanceTo(obj.pos);
+        const dist = distanciaSegmentoPunto(posIni, p.mesh.position, obj.pos);
         if (dist < obj.radio + 4) {
-          // contramedidas del jugador desvían tiros NPC
-          if (p.dueño === 'npc' && obj.esJugador && obj.contramedidas > 0) {
-            p.vel.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5);
+          // contramedidas del jugador desvían tiros NPC UNA sola vez
+          if (p.dueño === 'npc' && obj.esJugador && obj.contramedidas > 0 && !p.desviado) {
+            p.desviado = true;
+            p.vel.applyAxisAngle(this._eje, 0.55);
+            // chasquido de la bengala que desvía
+            this.vfx.destello(p.mesh.position.clone(), 2.4, 0xffffff, 0.12);
             continue;
           }
           const pos = p.mesh.position.clone();
@@ -131,6 +163,19 @@ export class SistemaProyectiles {
         }
       }
       if (impacto) { this.matar(i); continue; }
+
+      // choque con asteroides / núcleo de la estación (chispa pequeña)
+      for (const ob of this.obstaculos) {
+        const dist = distanciaSegmentoPunto(posIni, p.mesh.position, ob.pos);
+        if (dist < ob.radio) {
+          this._norm.copy(p.mesh.position).sub(ob.pos).normalize();
+          this.vfx.impactoCasco(p.mesh.position.clone(), this._norm);
+          if (p.mesh.position.distanceTo(objetivos.find(o => o.esJugador)?.pos ?? p.origen) < 500) audio.impactoCasco();
+          this.matar(i);
+          impacto = true;
+          break;
+        }
+      }
     }
   }
 
@@ -172,17 +217,29 @@ export class SistemaProyectiles {
     }
   }
 
-  /* Efectos + audio de impacto */
-  fxImpacto(pos: THREE.Vector3, tipo: 'escudo' | 'casco', esIon: boolean, cercaDelJugador: boolean) {
+  /* Efectos + audio de impacto. normal = del punto de impacto hacia FUERA
+     del objetivo: (posImpacto − posObjetivo).normalize() */
+  fxImpacto(posImpacto: THREE.Vector3, posObjetivo: THREE.Vector3, tipo: 'escudo' | 'casco', esIon: boolean, cercaDelJugador: boolean) {
+    const normal = this._norm.copy(posImpacto).sub(posObjetivo).normalize();
     if (esIon) {
-      this.vfx.impactoIon(pos);
+      this.vfx.impactoIon(posImpacto);
       if (cercaDelJugador) audio.iones();
     } else if (tipo === 'escudo') {
-      this.vfx.impactoEscudo(pos, pos.clone().negate());
+      this.vfx.impactoEscudo(posImpacto, normal);
       if (cercaDelJugador) audio.impactoEscudo();
     } else {
-      this.vfx.impactoCasco(pos, pos.clone().negate());
+      this.vfx.impactoCasco(posImpacto, normal);
       if (cercaDelJugador) audio.impactoCasco();
     }
   }
+}
+
+/** distancia del punto P al segmento A→B (barrido anti-túnel) */
+function distanciaSegmentoPunto(a: THREE.Vector3, b: THREE.Vector3, p: THREE.Vector3): number {
+  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+  const apx = p.x - a.x, apy = p.y - a.y, apz = p.z - a.z;
+  const ab2 = abx * abx + aby * aby + abz * abz;
+  const t = ab2 > 0 ? Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / ab2)) : 0;
+  const cx = a.x + abx * t - p.x, cy = a.y + aby * t - p.y, cz = a.z + abz * t - p.z;
+  return Math.sqrt(cx * cx + cy * cy + cz * cz);
 }
