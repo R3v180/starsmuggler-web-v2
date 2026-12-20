@@ -5,7 +5,8 @@
    Opciones · Pausa · Muerte.
    ============================================================ */
 import {
-  Estado, bodegaMax, defNaveActiva, cargaTotal, naveActiva, suspendido,
+  Estado, bodegaMax, defNaveActiva, cargaTotal, naveActiva, suspendido, NUM_SLOTS,
+  InfoSlot, localStorageOk,
 } from './state';
 import {
   MERCANCIAS, mercancia, ESTACIONES, SECTORES, sectorDef, NAVES, MEJORAS, ARMAS,
@@ -121,6 +122,97 @@ export class Menus {
     p.appendChild(cont);
     const volver = this.boton('← VOLVER', onVolver, 'mini menu-volver');
     p.appendChild(volver);
+  }
+
+  /* ================= SELECCIÓN DE HUECO DE GUARDADO ================= */
+  seleccionSlot(opts: {
+    modo: 'cargar' | 'nuevo';
+    info: (i: number) => InfoSlot | null;
+    onElegir: (slot: number) => void;
+    onVolver: () => void;
+    onBorrar: (slot: number) => void;
+    onExportar: (slot: number) => void;
+    onImportar: (slot: number, texto: string) => boolean;
+  }) {
+    const p = this.pantalla();
+    const t = document.createElement('div');
+    t.className = 'menu-titulo'; t.style.fontSize = '30px';
+    t.textContent = opts.modo === 'cargar' ? 'CONTINUAR PARTIDA' : 'ELIGE UN HUECO';
+    const s = document.createElement('div');
+    s.className = 'menu-sub';
+    s.textContent = opts.modo === 'cargar'
+      ? 'CUATRO HUECOS · COPIA DE SEGURIDAD AUTOMÁTICA POR HUECO'
+      : 'TU NUEVA PARTIDA SE GUARDA EN ESTE HUECO';
+    p.append(t, s);
+
+    if (!localStorageOk()) {
+      const aviso = document.createElement('div');
+      aviso.style.cssText = 'color:var(--rojo);font-family:var(--fuente-tit);letter-spacing:2px;font-size:14px;margin-bottom:14px';
+      aviso.textContent = '⚠ ESTE NAVEGADOR BLOQUEA EL GUARDADO (SIN localStorage): JUEGA SIN PARTIDAS';
+      p.appendChild(aviso);
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'slots-grid';
+    for (let i = 0; i < NUM_SLOTS; i++) {
+      const datos = opts.info(i);
+      const card = document.createElement('div');
+      card.className = 'slot-card';
+      if (!datos) {
+        card.innerHTML = `
+          <div class="slot-num">HUECO ${i + 1}</div>
+          <div class="slot-vacio">— VACÍO —</div>`;
+        if (opts.modo === 'nuevo') {
+          const b = this.boton('EMPEZAR AQUÍ', () => opts.onElegir(i), 'mini primario');
+          card.appendChild(b);
+        }
+      } else {
+        card.innerHTML = `
+          <div class="slot-num">HUECO ${i + 1}</div>
+          <div class="slot-nave">${datos.nave}</div>
+          <div class="slot-datos">${datos.sector} · ${formatear(datos.creditos)} cr · ${datos.tiempoMin} min</div>
+          <div class="slot-fecha">guardado ${datos.fecha} · ${datos.nivel} contratos</div>`;
+        const fila = document.createElement('div');
+        fila.className = 'slot-acciones';
+        if (opts.modo === 'cargar') {
+          fila.appendChild(this.boton('CARGAR', () => opts.onElegir(i), 'mini primario'));
+        } else {
+          fila.appendChild(this.boton('SOBRESCRIBIR', () => opts.onElegir(i), 'mini peligro'));
+        }
+        fila.appendChild(this.boton('EXPORTAR', () => opts.onExportar(i), 'mini'));
+        const bImp = this.boton('IMPORTAR', () => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = '.json,application/json';
+          input.addEventListener('change', () => {
+            const f = input.files?.[0];
+            if (!f) return;
+            const fr = new FileReader();
+            fr.addEventListener('load', () => {
+              const ok = opts.onImportar(i, String(fr.result));
+              audio.clic();
+              // recargar la pantalla para mostrar el hueco actualizado
+              if (ok) this.seleccionSlot(opts);
+              else {
+                const av = document.createElement('div');
+                av.style.cssText = 'color:var(--rojo);font-size:13px;margin-top:10px;text-align:center';
+                av.textContent = 'Archivo no válido: no es una partida de StarSmuggler.';
+                card.appendChild(av);
+                setTimeout(() => av.remove(), 3500);
+              }
+            });
+            fr.readAsText(f);
+          });
+          input.click();
+        }, 'mini');
+        fila.appendChild(bImp);
+        fila.appendChild(this.boton('BORRAR', () => { opts.onBorrar(i); this.seleccionSlot(opts); }, 'mini peligro'));
+        card.appendChild(fila);
+      }
+      grid.appendChild(card);
+    }
+    p.appendChild(grid);
+    p.appendChild(this.boton('← VOLVER', opts.onVolver, 'mini menu-volver'));
   }
 
   /* ================= ESTACIÓN ================= */
@@ -412,18 +504,20 @@ export class Menus {
   private panelReparacion(e: Estado, panel: HTMLDivElement, acc: AccionesEstacion) {
     const nave = naveActiva(e);
     const def = defNaveActiva(e);
-    const falta = def.casco - nave.casco;
-    const coste = Math.ceil(falta * BALANCE.reparacion_cr_por_punto);
+    // NaveEstado.casco = DAÑO acumulado (0 = intacto)
+    const dano = Math.max(0, nave.casco);
+    const integridad = Math.max(0, def.casco - dano);
+    const coste = Math.ceil(dano * BALANCE.reparacion_cr_por_punto);
     panel.innerHTML = `
       <div style="display:flex;gap:40px;align-items:center;padding:14px 4px">
         <div style="flex:1">
           <div style="font-family:var(--fuente-tit);font-size:19px;letter-spacing:2px">CASCO DE ${def.nombre.toUpperCase()}</div>
-          <div style="color:var(--texto-dim);font-size:14px;margin-top:8px">Integridad: <b style="color:${falta > def.casco * 0.6 ? 'var(--rojo)' : falta > 0 ? 'var(--ambar)' : 'var(--verde)'}">${Math.round(def.casco - falta)}/${def.casco}</b></div>
+          <div style="color:var(--texto-dim);font-size:14px;margin-top:8px">Integridad: <b style="color:${dano > def.casco * 0.6 ? 'var(--rojo)' : dano > 0 ? 'var(--ambar)' : 'var(--verde)'}">${integridad}/${def.casco}</b></div>
           <div style="color:var(--texto-dim);font-size:14px;margin-top:6px">El escudo se recarga solo. El casco, no.</div>
         </div>
         <div style="text-align:right">
           <div class="nave-precio" style="font-size:20px">${formatear(coste)} cr</div>
-          <button class="btn mini compra" id="btn-reparar" ${falta <= 0 || e.creditos < coste ? 'disabled' : ''}>${falta <= 0 ? 'SIN DAÑOS' : 'REPARAR TODO'}</button>
+          <button class="btn mini compra" id="btn-reparar" ${dano <= 0 || e.creditos < coste ? 'disabled' : ''}>${dano <= 0 ? 'SIN DAÑOS' : 'REPARAR TODO'}</button>
         </div>
       </div>`;
     const br = panel.querySelector('#btn-reparar') as HTMLButtonElement;

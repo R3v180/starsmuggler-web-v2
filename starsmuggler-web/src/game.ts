@@ -10,7 +10,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
-  Estado, crearEstado, guardar, cargar, hayGuardado,
+  Estado, crearEstado, guardar, cargarSlot, hayAlgunSlot, infoSlot, borrarSlot, exportarSlot, importarSlot,
+  comprobarLocalStorage,
   defNaveActiva, bodegaMax, cargaTotal, naveActiva, suspendido, recompensaJugador, refrescarContratos,
 } from './state';
 import {
@@ -40,6 +41,10 @@ export class Game {
   private canvas!: HTMLCanvasElement;
 
   estado: Estado | null = null;
+  /** hueco de guardado activo (0–3) */
+  slotActivo = 0;
+  /** arranque elegido a la espera de hueco (flujo nueva partida) */
+  private arranquePendiente: 'carguero' | 'armada' | 'cazador' = 'carguero';
   private player: Player | null = null;
   private sector: Sector3D | null = null;
   private proyectiles!: SistemaProyectiles;
@@ -156,6 +161,10 @@ export class Game {
     this.configurarEntradaGlobal();
     // calidad inicial (guardada en localStorage) — tras crear vfx y gestor
     this.aplicarCalidad(cargarCalidad());
+    // comprobar localStorage una vez (aviso si el navegador lo bloquea)
+    if (!comprobarLocalStorage()) {
+      console.warn('[guardado] localStorage no disponible: no se podrá guardar');
+    }
     this.bucle();
   }
 
@@ -197,27 +206,76 @@ export class Game {
     this.menus.mostrar();
     this.menus.menuPrincipal(
       () => this.menus.seleccionArranque(
-        (a) => this.iniciarPartida(a),
+        (a) => {
+          // elegir hueco donde guardar la nueva partida
+          this.arranquePendiente = a;
+          this.menuSlots('nuevo');
+        },
         () => this.menuPrincipal(),
       ),
-      () => this.continuarPartida(),
-      hayGuardado(),
+      () => this.menuSlots('cargar'),
+      hayAlgunSlot(),
       () => this.menuOpciones(() => this.menuPrincipal()),
       () => this.menuControles(() => this.menuPrincipal()),
     );
     audio.musica('menu');
   }
 
-  async iniciarPartida(arranque: 'carguero' | 'armada' | 'cazador') {
-    this.estado = crearEstado(arranque);
-    await this.prepararVuelo(true);
+  /** Pantalla de huecos de guardado (cargar una partida o elegir dónde empezar). */
+  private menuSlots(modo: 'cargar' | 'nuevo') {
+    this.menus.mostrar();
+    this.menus.seleccionSlot({
+      modo,
+      info: (i) => infoSlot(i),
+      onElegir: (slot) => {
+        if (modo === 'cargar') {
+          const e = cargarSlot(slot);
+          if (!e) { this.hud.toast('Ese hueco está vacío o ilegible.', 'error'); return; }
+          this.slotActivo = slot;
+          this.estado = e;
+          void this.prepararVuelo(false);
+        } else {
+          this.iniciarPartida(this.arranquePendiente, slot);
+        }
+      },
+      onVolver: () => this.menuPrincipal(),
+      onBorrar: (slot) => { borrarSlot(slot); this.hud.toast(`Hueco ${slot + 1} borrado.`); },
+      onExportar: (slot) => {
+        const json = exportarSlot(slot);
+        if (!json) { this.hud.toast('Nada que exportar en ese hueco.', 'error'); return; }
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `starsmuggler_hueco${slot + 1}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        this.hud.toast('Partida exportada como archivo JSON.');
+      },
+      onImportar: (slot, texto) => {
+        const e = importarSlot(slot, texto);
+        if (e) { this.hud.toast(`Partida importada al hueco ${slot + 1}.`); return true; }
+        return false;
+      },
+    });
   }
 
-  async continuarPartida() {
-    const e = cargar();
+  iniciarPartida(arranque: 'carguero' | 'armada' | 'cazador', slot = this.slotActivo) {
+    this.slotActivo = slot;
+    this.estado = crearEstado(arranque);
+    void this.prepararVuelo(true);
+  }
+
+  /** Guarda la partida en el hueco activo sincronizando antes el casco
+   *  persistido (NaveEstado.casco = daño acumulado). */
+  private guardarJuego() {
+    const e = this.estado;
     if (!e) return;
-    this.estado = e;
-    await this.prepararVuelo(false);
+    if (this.player && !this.player.muerto) {
+      const def = defNaveActiva(e);
+      naveActiva(e).casco = Math.max(0, Math.round(def.casco - this.player.casco));
+    }
+    guardar(e, this.slotActivo);
   }
 
   private async prepararVuelo(nuevo: boolean) {
@@ -269,6 +327,12 @@ export class Game {
     this.player.obstaculosCamara = this.sector
       ? [...this.sector.asteroides, { pos: this.sector.estacion.pos, radio: 85 }]
       : null;
+    // casco persistido: NaveEstado.casco = DAÑO acumulado (0 = intacto)
+    {
+      const dano = Math.max(0, Math.min(def.casco - 1, nave.casco));
+      this.player.casco = def.casco - dano;
+      this.player.escudo = this.player.escudoMaxEfectivo;
+    }
     this.player.dispararCallback = (origen, dir, vel, alcance, dano, esIon) => {
       this.proyectiles.disparar(origen, dir, 'jugador', dano, vel, alcance, 'jugador', esIon);
     };
@@ -402,7 +466,7 @@ export class Game {
       this.hud.toast('Inspección superada. Papeles en regla.');
       audio.confirmar();
     }
-    guardar(e);
+    this.guardarJuego();
   }
 
   /* ================== SALTO ================== */
@@ -444,7 +508,7 @@ export class Game {
     // resumen de ruta: rep y calor desde la última salida de estación
     this.resumenRuta.rep = e.reputacion - this.rutaBase.rep;
     this.resumenRuta.calor = e.calor - this.rutaBase.calor;
-    guardar(e);
+    this.guardarJuego();
     this.mostrarMenuEstacion(estId);
   }
 
@@ -459,7 +523,7 @@ export class Game {
       comprarMejora: (m) => this.accionComprarMejora(m),
       reparar: () => this.accionReparar(),
       aceptarContrato: (id) => this.accionCobrarContrato(id),
-      abandonarContrato: (id) => { e.contratos = e.contratos.filter(c => c.id !== id); guardar(e); this.mostrarMenuEstacion(estId); },
+      abandonarContrato: (id) => { e.contratos = e.contratos.filter(c => c.id !== id); this.guardarJuego(); this.mostrarMenuEstacion(estId); },
       sobornar: () => this.accionSobornar(estId),
       comprarLicencia: () => {
         if (e.creditos >= BALANCE.licencia_caza_precio) {
@@ -467,7 +531,7 @@ export class Game {
           e.licenciaCaza = true;
           this.hud.toast('Licencia de caza tramitada.');
           audio.confirmar();
-          guardar(e);
+          this.guardarJuego();
           this.mostrarMenuEstacion(estId);
         }
       },
@@ -528,7 +592,7 @@ export class Game {
     e.carga[mercId] = (e.carga[mercId] ?? 0) + comprar;
     mercado.stocks[mercId] = Math.max(1, mercado.stocks[mercId] - comprar * (m.contrabando ? 0.5 : 1));
     audio.comercio();
-    guardar(e);
+    this.guardarJuego();
     this.mostrarMenuEstacion(estId);
   }
 
@@ -547,7 +611,7 @@ export class Game {
       this.revisarLogro('millonario', e.creditos);
       audio.comercio();
       this.hud.toast(`Botín vendido: +${formatear(pago)} cr (55 % del valor)`, 'dinero');
-      guardar(e);
+      this.guardarJuego();
       this.mostrarMenuEstacion(estId);
       return;
     }
@@ -577,7 +641,7 @@ export class Game {
     }
     audio.comercio();
     this.hud.toast(`Vendidas ${vender} u de ${m.nombre}: +${formatear(total)} cr`, 'dinero');
-    guardar(e);
+    this.guardarJuego();
     this.mostrarMenuEstacion(estId);
   }
 
@@ -590,7 +654,7 @@ export class Game {
     if (e.flota.length >= 3) this.revisarLogro('flota');
     audio.confirmar();
     this.hud.toast(`${def.nombre} añadida a tu flota. Cámbiate desde el astillero cuando quieras.`, 'dinero');
-    guardar(e);
+    this.guardarJuego();
     this.mostrarMenuEstacion(e.ultimaEstacion);
   }
 
@@ -606,7 +670,7 @@ export class Game {
       return;
     }
     e.naveActiva = i;
-    guardar(e);
+    this.guardarJuego();
     audio.confirmar();
     this.hud.toast(`Ahora pilotas el ${nuevaDef.nombre}.`);
     // regenerar modelo de jugador (atracado: sin riesgo)
@@ -627,7 +691,7 @@ export class Game {
     nave.mejoras.push(mj.id);
     audio.confirmar();
     this.hud.toast(`${mj.nombre} instalado.`, 'dinero');
-    guardar(e);
+    this.guardarJuego();
     this.mostrarMenuEstacion(e.ultimaEstacion);
   }
 
@@ -635,15 +699,15 @@ export class Game {
     const e = this.estado!;
     const nave = naveActiva(e);
     const def = defNaveActiva(e);
-    const falta = def.casco - nave.casco;
-    const coste = Math.ceil(falta * BALANCE.reparacion_cr_por_punto);
-    if (falta <= 0 || e.creditos < coste) return;
+    const dano = Math.max(0, nave.casco);
+    const coste = Math.ceil(dano * BALANCE.reparacion_cr_por_punto);
+    if (dano <= 0 || e.creditos < coste) return;
     e.creditos -= coste;
-    nave.casco = def.casco;
+    nave.casco = 0;
     if (this.player) { this.player.casco = this.player.cascoMax; }
     audio.confirmar();
     this.hud.toast('Casco reparado al 100 %.', 'dinero');
-    guardar(e);
+    this.guardarJuego();
     this.mostrarMenuEstacion(e.ultimaEstacion);
   }
 
@@ -656,7 +720,7 @@ export class Game {
     e.calor = 0;
     audio.comercio();
     this.hud.toast('Ficha limpia. Los cargos «se cayeron» del sistema.', 'dinero');
-    guardar(e);
+    this.guardarJuego();
     this.mostrarMenuEstacion(estId);
   }
 
@@ -680,7 +744,7 @@ export class Game {
     e.pruebaContrato = null;
     audio.comercio();
     this.hud.toast(`Contrato cobrado: +${formatear(pago)} cr${vivo ? ' (VIVO ×1,6)' : ''} · Rep +4`, 'dinero');
-    guardar(e);
+    this.guardarJuego();
     this.mostrarMenuEstacion(e.ultimaEstacion);
   }
 
@@ -699,7 +763,9 @@ export class Game {
     e.cargaRobada = {};
     e.pruebaContrato = null;
     e.remolcando = null;
-    guardar(e);
+    // la nave destruida se sustituye por otra de la flotilla: daño a cero
+    naveActiva(e).casco = 0;
+    this.guardarJuego();
     audio.motorOff();
     setTimeout(() => {
       this.menus.mostrar();
@@ -729,9 +795,9 @@ export class Game {
     this.menus.mostrar();
     this.menus.pausa(
       () => { this.menus.ocultar(); this.pausado = false; this.volando = true; },
-      () => { guardar(this.estado!); this.hud.toast('Partida guardada.'); },
+      () => { this.guardarJuego(); this.hud.toast('Partida guardada.'); },
       () => this.menuOpciones(() => this.menuPausa()),
-      () => { guardar(this.estado!); this.menuPrincipal(); },
+      () => { this.guardarJuego(); this.menuPrincipal(); },
       () => this.menuControles(() => this.menuPausa()),
     );
   }
@@ -1144,7 +1210,7 @@ export class Game {
       }
       // reponer tráfico
       this.reponerTrafico(e, sector.id);
-      guardar(e);
+      this.guardarJuego();
     }
 
     // sensibilidad aplicada al vuelo
@@ -1409,7 +1475,7 @@ export class Game {
           this.hud.toast(`¡${obj.nombrePropio} capturado VIVO! Remolcado en el tractor. Cobra en una estación legal.`, 'dinero');
           this.hud.alerta('OBJETIVO CAPTURADO', 'cian', 3);
           audio.notificacion();
-          guardar(e);
+          this.guardarJuego();
         }
       }
     }
@@ -1582,7 +1648,7 @@ export class Game {
     const def = LOGROS.find(l => l.id === id);
     this.hud.toast(`LOGRO DESBLOQUEADO — ${def?.nombre ?? id}`, 'reputacion');
     audio.notificacion();
-    guardar(e);
+    this.guardarJuego();
   }
 
   private reponerTrafico(e: Estado, sectorId: string) {

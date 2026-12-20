@@ -388,6 +388,21 @@ input[type=range] { accent-color: var(--cian); width: 200px; }
 /* Pantalla de pausa */
 .pausa-titulo { font-family: var(--fuente-tit); font-size: 40px; letter-spacing: 10px; color: #fff; margin-bottom: 30px; }
 
+/* Huecos de guardado */
+.slots-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; max-width: 900px; margin-top: 26px; }
+@media (max-width: 760px) { .slots-grid { grid-template-columns: 1fr; } }
+.slot-card {
+  background: var(--panel-bg); border: 1px solid var(--panel-borde); padding: 16px 20px; min-height: 130px;
+  display: flex; flex-direction: column; gap: 6px; justify-content: center;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+}
+.slot-num { font-family: var(--fuente-tit); font-size: 12px; letter-spacing: 3px; color: var(--texto-dim); }
+.slot-nave { font-family: var(--fuente-tit); font-size: 20px; color: #fff; letter-spacing: 1px; }
+.slot-vacio { font-family: var(--fuente-tit); font-size: 17px; color: var(--texto-dim); letter-spacing: 2px; }
+.slot-datos { font-size: 13.5px; color: var(--texto); }
+.slot-fecha { font-size: 11.5px; color: var(--texto-dim); }
+.slot-acciones { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+
 /* Panel de depuración (F1) */
 .debug-panel {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 70;

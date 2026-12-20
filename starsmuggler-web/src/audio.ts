@@ -84,6 +84,8 @@ export class AudioManager {
 
   // ducking de música bajo alarmas
   private duckUntil = 0;
+  /** promesa del calentamiento del decodificador (se resuelve cuando está listo) */
+  private listoPromise: Promise<void> | null = null;
 
   async init() {
     if (this.ctx) return;
@@ -99,22 +101,29 @@ export class AudioManager {
     const mk = () => { const g = this.ctx!.createGain(); g.connect(master); return g; };
     this.buses = { sfx: mk(), ui: mk(), music: mk() };
     this.aplicarVolumenes();
-    await this.calentarDecodificador();
+    // el calentamiento corre en segundo plano; todo sonido lo espera
+    this.listoPromise = this.calentarDecodificador();
     console.info(`[audio] contexto iniciado (${this.ctx.state}), formato preferido: ${this.ext}`);
   }
 
-  /** En algunos Chromium (headless, móviles justos) el primer decodeAudioData
-   *  justo tras crear el contexto falla con EncodingError aunque el archivo sea
-   *  válido. Decodificar un WAV de silencio «calienta» el hilo de audio antes
-   *  de pedir nada real. */
+  /** Espera a que el decodificador responda (calentamiento). */
+  private async esperaListo() {
+    if (this.listoPromise) await this.listoPromise;
+  }
+
+  /** En algunos Chromium (headless, móviles justos) los primeros decodeAudioData
+   *  tras crear el contexto fallan con EncodingError aunque los archivos sean
+   *  válidos. Decodificar un WAV de silencio «calienta» el hilo de audio, y
+   *  NINGÚN sonido se pide hasta que esto funciona (determinista). */
   private async calentarDecodificador(): Promise<void> {
-    for (let i = 0; i < 8; i++) {
+    const intentos = 12;
+    for (let i = 0; i < intentos; i++) {
       try {
         await this.ctx!.decodeAudioData(this.wavSilencio());
         if (i > 0) console.info(`[audio] decodificador listo (calentado tras ${i + 1} pasadas)`);
         return;
       } catch {
-        await new Promise(r => setTimeout(r, 250));
+        await new Promise(r => setTimeout(r, 400));
       }
     }
     console.warn('[audio] el decodificador no responde; cada sonido reintentará por su cuenta');
@@ -213,6 +222,7 @@ export class AudioManager {
   /** Reproduce un SFX/UI con capas (chasquido + cuerpo) y tono ±5 %. */
   async play(base: string, variantes: string[], bus: Bus = 'sfx', vol = 1, pos?: THREEPos) {
     if (!this.ctx || !this.buses) return;
+    await this.esperaListo();
     if (vocesActivas >= MAX_VOCES) return; // límite de voces: protege la mezcla
     const v = variantes[Math.floor(Math.random() * variantes.length)];
     const buf = await this.cargar(v);
@@ -284,6 +294,7 @@ export class AudioManager {
   // ---------- MOTOR (loop con tono variable, más suave) ----------
   async motorOn() {
     if (!this.ctx || this.motor) return;
+    await this.esperaListo();
     const buf = await this.cargar('sfx/motor_nuevo_01') ?? await this.cargar('sfx/motor_loop_01');
     if (!buf) return;
     const src = this.ctx.createBufferSource();
@@ -338,6 +349,7 @@ export class AudioManager {
     this.musDeseada = nombre;
     if (nombre === this.musNombre) return;
     if (!this.ctx) return;
+    await this.esperaListo();
     const rutas: Record<string, string[]> = {
       menu: ['music/musica_menu_principal'],
       peligroso: ['music/musica_sector_peligroso'],
