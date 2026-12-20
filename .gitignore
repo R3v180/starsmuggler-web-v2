@@ -1,2 +1,6 @@
 skills/
 node_modules/
+dist/
+.env
+*.log
+assets_repo_test/
