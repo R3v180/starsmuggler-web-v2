@@ -61,3 +61,21 @@ Conversión: recorte de silencios + normalización (loudnorm I=-18) + .ogg (vorb
 ## PENDIENTES_LICENCIA
 
 (nada pendiente: todo lo incorporado es CC0 verificado en la página de origen)
+
+## Música plug-and-play (sistema por nombre de archivo)
+
+La música funciona **por convención de nombres**: el motor NO conoce archivos concretos,
+solo claves. Coloca archivos OGG (y opcionalmente MP3) en `public/music/` siguiendo
+esta tabla y se cargarán solos; si un archivo falta, esa línea simplemente suena en
+silencio (nunca rompe nada):
+
+| Clave (contexto) | Archivo(s) esperado(s) |
+| --- | --- |
+| Menú principal | `music/musica_menu_principal.ogg` |
+| Sector seguro | `music/musica_sector_seguro.ogg` |
+| Sector peligroso | `music/musica_sector_peligroso.ogg` |
+| Sector mercado negro | `music/musica_sector_negro.ogg` |
+| Combate | `music/musica_combate_01.ogg`, `music/musica_combate_02.ogg` (elige al azar) |
+
+Para cambiar la banda sonora basta con sustituir esos archivos (misma ruta y nombre);
+no hay que tocar código. Formato preferido OGG (Chromium/Firefox), MP3 como respaldo.

@@ -95,18 +95,18 @@ export class Menus {
     const opciones: { id: 'carguero' | 'armada' | 'cazador'; titulo: string; rol: string; clase: string; nave: string; desc: string; stats: [string, string][] }[] = [
       {
         id: 'carguero', titulo: 'CARGUERO', rol: tt('rol_comerciante'), clase: 'comerciante', nave: 'Mulo',
-        desc: 'Empiezas con 1.500 cr y una bodega de 20. Compra barato, vende caro, huye de los piratas. El camino honrado (casi siempre).',
-        stats: [['Nave', 'Mulo'], ['Créditos', '1.500'], ['Reputación', '50'], ['Calor', '0'], ['Bodega', '20'], ['Armas', 'Láser ligero']],
+        desc: tt('desc_carguero'),
+        stats: [[tt('s_nave'), 'Mulo'], [tt('s_creditos'), '1.500'], [tt('s_rep'), '50'], [tt('s_calor'), '0'], [tt('s_bodega'), '20'], [tt('s_armas'), tt('s_laser_ligero')]],
       },
       {
-        id: 'armada', titulo: 'NAVE ARMADA', rol: tt('rol_pirata'), clase: 'pirata', nave: 'Cuervo',
-        desc: 'Empiezas con 800 cr, calor 15 y un Cuervo con iones, tractor e inhibidor. El negocio es el botín: incapacita, saquea, blanquea.',
-        stats: [['Nave', 'Cuervo'], ['Créditos', '800'], ['Reputación', '40'], ['Calor', '15'], ['Bodega', '8'], ['Armas', 'Láser + Iones + Tractor + Inhibidor']],
+        id: 'armada', titulo: tt('titulo_armada'), rol: tt('rol_pirata'), clase: 'pirata', nave: 'Cuervo',
+        desc: tt('desc_armada'),
+        stats: [[tt('s_nave'), 'Cuervo'], [tt('s_creditos'), '800'], [tt('s_rep'), '40'], [tt('s_calor'), '15'], [tt('s_bodega'), '8'], [tt('s_armas'), tt('s_armas_cuervo')]],
       },
       {
-        id: 'cazador', titulo: 'CAZADOR CON LICENCIA', rol: tt('rol_cazador'), clase: 'cazarrecompensas', nave: 'Sabueso',
-        desc: 'Empiezas con 1.000 cr, licencia vigente y reputación 60. Acepta contratos del tablón, rastrea y cobra. Vivos pagan más.',
-        stats: [['Nave', 'Sabueso'], ['Créditos', '1.000'], ['Reputación', '60'], ['Calor', '0'], ['Bodega', '6'], ['Armas', 'Láser + Iones + Tractor + Escáner']],
+        id: 'cazador', titulo: tt('titulo_cazador'), rol: tt('rol_cazador'), clase: 'cazarrecompensas', nave: 'Sabueso',
+        desc: tt('desc_cazador'),
+        stats: [[tt('s_nave'), 'Sabueso'], [tt('s_creditos'), '1.000'], [tt('s_rep'), '60'], [tt('s_calor'), '0'], [tt('s_bodega'), '6'], [tt('s_armas'), tt('s_armas_sabueso')]],
       },
     ];
 
@@ -197,7 +197,7 @@ export class Menus {
               else {
                 const av = document.createElement('div');
                 av.style.cssText = 'color:var(--rojo);font-size:13px;margin-top:10px;text-align:center';
-                av.textContent = 'Archivo no válido: no es una partida de StarSmuggler.';
+                av.textContent = tt('msj_archivo_no_valido');
                 card.appendChild(av);
                 setTimeout(() => av.remove(), 3500);
               }
@@ -796,7 +796,7 @@ export class Menus {
     txt.style.animation = 'none';
     void txt.offsetWidth;
     txt.style.animation = '';
-    txt.textContent = `SALTANDO A ${destino.toUpperCase()}`;
+    txt.textContent = `${tt('saltando_a')} ${destino.toUpperCase()}`;
     setTimeout(() => el.classList.add('hidden'), 5000);
   }
 }

@@ -1757,16 +1757,16 @@ export class Game {
     // tutorial contextual los primeros minutos
     let html = '';
     if (this.hintsPaso === 1) {
-      html = `<span class="tecla">RATÓN</span> apuntar · <span class="tecla">W</span> acelerar · <span class="tecla">SHIFT</span> boost`;
+      html = `<span class="tecla">${t('c_raton')}</span> ${t('hint_apuntar')} · <span class="tecla">W</span> ${t('hint_acelerar')} · <span class="tecla">SHIFT</span> ${t('c_boost_corto').toLowerCase()}`;
       this.hintsPaso = 2;
     } else if (this.hintsPaso === 2 && (cercaEst || cercaPuerta)) {
-      html = `<span class="tecla">F</span> atracar en la estación o saltar por la puerta`;
+      html = `<span class="tecla">F</span> ${t('hint_f')}`;
     } else if (p.tieneTractor && this.gestor.botin.length) {
-      html = `<span class="tecla">T</span> mantener tractor para recoger botín`;
+      html = `<span class="tecla">T</span> ${t('hint_t')}`;
     } else if (e.calor >= 50) {
-      html = `<span style="color:var(--rojo)">CALOR ALTO: patrullas te atacarán</span>`;
+      html = `<span style="color:var(--rojo)">${t('hint_calor')}</span>`;
     } else if (p.tieneIones && this.objetivoIdx >= 0) {
-      html = `<span class="tecla">CLIC DER.</span> iones: 3 impactos apagan motores`;
+      html = `<span class="tecla">${t('c_clic_der')}</span> ${t('hint_iones')}`;
     }
     this.hud.hints(html);
   }
@@ -1847,7 +1847,7 @@ function puertaViva(p: Puerta): THREE.Vector3 {
 }
 function sectorEstacion(id: string): string {
   const est = ESTACIONES_DEF.find(x => x.sector === id);
-  return est ? est.nombre.toUpperCase() : 'ESTACIÓN';
+  return est ? est.nombre.toUpperCase() : t('estacion_default');
 }
 function cercaPuertaNegada(p: Player, sector: Sector3D, e: Estado): boolean {
   // veto en estaciones legales con rep < 10
