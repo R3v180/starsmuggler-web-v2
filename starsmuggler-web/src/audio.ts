@@ -99,7 +99,38 @@ export class AudioManager {
     const mk = () => { const g = this.ctx!.createGain(); g.connect(master); return g; };
     this.buses = { sfx: mk(), ui: mk(), music: mk() };
     this.aplicarVolumenes();
+    await this.calentarDecodificador();
     console.info(`[audio] contexto iniciado (${this.ctx.state}), formato preferido: ${this.ext}`);
+  }
+
+  /** En algunos Chromium (headless, móviles justos) el primer decodeAudioData
+   *  justo tras crear el contexto falla con EncodingError aunque el archivo sea
+   *  válido. Decodificar un WAV de silencio «calienta» el hilo de audio antes
+   *  de pedir nada real. */
+  private async calentarDecodificador(): Promise<void> {
+    for (let i = 0; i < 8; i++) {
+      try {
+        await this.ctx!.decodeAudioData(this.wavSilencio());
+        if (i > 0) console.info(`[audio] decodificador listo (calentado tras ${i + 1} pasadas)`);
+        return;
+      } catch {
+        await new Promise(r => setTimeout(r, 250));
+      }
+    }
+    console.warn('[audio] el decodificador no responde; cada sonido reintentará por su cuenta');
+  }
+
+  /** WAV PCM mono 16-bit de silencio (64 muestras) para el calentamiento. */
+  private wavSilencio(): ArrayBuffer {
+    const n = 64;
+    const buf = new ArrayBuffer(44 + n * 2);
+    const v = new DataView(buf);
+    const ascii = (off: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+    ascii(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); ascii(8, 'WAVE');
+    ascii(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 44100, true); v.setUint32(28, 44100 * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    ascii(36, 'data'); v.setUint32(40, n * 2, true);
+    return buf;
   }
 
   reanudar() {
@@ -144,27 +175,31 @@ export class AudioManager {
   private async cargar(ruta: string): Promise<AudioBuffer | null> {
     if (this.buffers.has(ruta)) return this.buffers.get(ruta)!;
     if (!this.ctx) { console.warn(`[audio] cargar sin contexto: ${ruta}`); return null; }
-    // pasadas: formato preferido → reintento retardado → formato alterno → reintento.
-    // Todo serializado por la cola de decodificación.
-    const exts = [this.ext, this.ext === 'ogg' ? 'mp3' : 'ogg'];
-    const intentos: (() => Promise<AudioBuffer>)[] = [];
-    for (const e of exts) {
-      intentos.push(() => this.intentoFetch(ruta, e));
-      intentos.push(() => new Promise(r => setTimeout(r, 350)).then(() => this.intentoFetch(ruta, e)));
-    }
-    for (const intento of intentos) {
+    // pasadas con esperas crecientes: algunos decodificadores tardan en arrancar
+    const alt = this.ext === 'ogg' ? 'mp3' : 'ogg';
+    const pasadas: { ext: string; espera: number }[] = [
+      { ext: this.ext, espera: 0 },
+      { ext: this.ext, espera: 400 },
+      { ext: alt, espera: 400 },
+      { ext: this.ext, espera: 900 },
+      { ext: alt, espera: 900 },
+    ];
+    let ultimoError: unknown = null;
+    for (const p of pasadas) {
+      if (p.espera > 0) await new Promise(r => setTimeout(r, p.espera));
       try {
-        const audio = await colaDecode.encolar(intento);
+        const audio = await colaDecode.encolar(() => this.intentoFetch(ruta, p.ext));
         this.buffers.set(ruta, audio);
         return audio;
-      } catch {
-        // siguiente pasada
+      } catch (err) {
+        ultimoError = err; // siguiente pasada
       }
     }
     const msg = `${ruta}.${this.ext}`;
     if (!fallosCarga.includes(msg)) {
       fallosCarga.push(msg);
-      console.warn(`[audio] no se pudo cargar ni reproducir: ${msg}`);
+      const detalle = ultimoError instanceof Error ? `${ultimoError.name}: ${ultimoError.message}` : String(ultimoError);
+      console.warn(`[audio] no se pudo cargar ni reproducir: ${msg} (${detalle})`);
     }
     return null;
   }

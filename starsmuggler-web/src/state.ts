@@ -61,6 +61,9 @@ export interface Estado {
   eventos: { tipo: string; sector: string; hastaMin: number }[];
   // Estadísticas para resumen
   stats: { minutosJugados: number; creditosGanados: number; piratasCazados: number; contratosVivos: number };
+  // Logros desbloqueados (id → true) y sectores visitados (explorador)
+  logros?: Record<string, boolean>;
+  visitados?: string[];
   // Config
   inicio: string | null; // arranque elegido
 }
@@ -93,6 +96,8 @@ export function crearEstado(inicio: 'carguero' | 'armada' | 'cazador'): Estado {
     contratosCompletados: 0,
     eventos: [],
     stats: { minutosJugados: 0, creditosGanados: 0, piratasCazados: 0, contratosVivos: 0 },
+    logros: {},
+    visitados: ['s1'],
     inicio,
   };
   for (const est of ESTACIONES) {

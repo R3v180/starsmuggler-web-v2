@@ -27,6 +27,7 @@
       <div class="hud-panel hud-tr">
         <div class="bar-row"><span class="bar-label">REP</span><div class="bar rep"><div id="bar-rep" class="bar-fill"></div></div><span id="val-rep" class="bar-val">50</span></div>
         <div class="bar-row"><span class="bar-label">CALOR</span><div class="bar calor"><div id="bar-calor" class="bar-fill"></div></div><span id="val-calor" class="bar-val">0</span></div>
+        <div id="calor-icono" class="calor-icono hidden">⚠ CALOR CRÍTICO</div>
         <div class="credits-row"><span class="credits-label">CRÉDITOS</span><span id="val-creditos" class="credits">1.500</span></div>
         <div class="strikes-row"><span class="strikes-label">STRIKES</span><span id="val-strikes" class="strikes">○○○</span></div>
         <div id="hud-recompensa" class="wanted hidden">RECOMPENSA: <span id="val-recompensa">0</span> cr</div>
@@ -62,12 +63,18 @@
         </div>
       </div>
 
-      <!-- Abajo izquierda: carga y armas -->
+      <!-- Abajo izquierda: carga, armas y contrato activo -->
       <div class="hud-panel hud-bl">
         <div class="hud-carga"><span class="bar-label">BODEGA</span><span id="val-carga">0/20</span><span id="carga-ilegal" class="carga-ilegal hidden">⚠ ILEGAL</span></div>
         <div class="arma-row" id="arma-row">
           <span class="arma activa" id="arma-laser">LÁSER</span>
           <span class="arma" id="arma-iones">IONES</span>
+        </div>
+        <div id="hud-contrato" class="hud-contrato hidden">
+          <span class="hc-label">CONTRATO</span>
+          <span id="hc-nombre" class="hc-nombre">—</span>
+          <span id="hc-detalle" class="hc-detalle">—</span>
+          <span id="hc-estado" class="hc-estado buscar">BUSCAR ▸</span>
         </div>
         <div id="hud-hints" class="hud-hints"></div>
       </div>

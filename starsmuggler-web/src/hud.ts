@@ -9,6 +9,13 @@ import { formatear } from './data';
 
 const $ = (id: string) => document.getElementById(id)!;
 
+export interface ContratoHud {
+  nombre: string;
+  detalle: string;      // sector visto / nivel
+  accion: 'entregar' | 'buscar';
+  enSector: boolean;    // el objetivo está en ESTE sector
+}
+
 export interface DatosHud {
   nave: string;
   sector: string;
@@ -25,6 +32,7 @@ export interface DatosHud {
   armaIon: boolean;
   motoresOff: boolean;
   suspensionRestanteMin: number;
+  contrato: ContratoHud | null;
 }
 
 export class Hud {
@@ -46,6 +54,30 @@ export class Hud {
     $('bar-calor').style.width = `${d.calor}%`;
     $('val-calor').textContent = `${Math.round(d.calor)}`;
     barraCalor.classList.toggle('alta', d.calor >= 50);
+    // icono de CALOR CRÍTICO: parpadeo rojo a partir de 70 (cazadores + vetos)
+    const calorIco = $('calor-icono');
+    calorIco.classList.toggle('hidden', d.calor < 70);
+    barraCalor.classList.toggle('critica', d.calor >= 70);
+    // widget de contrato activo (permanente, abajo-izquierda)
+    const cw = $('hud-contrato');
+    if (d.contrato) {
+      cw.classList.remove('hidden');
+      $('hc-nombre').textContent = d.contrato.nombre;
+      $('hc-detalle').textContent = d.contrato.detalle;
+      const est = $('hc-estado');
+      if (d.contrato.accion === 'entregar') {
+        est.textContent = 'ENTREGAR EN ESTACIÓN LEGAL ▸';
+        est.className = 'hc-estado entregar';
+        cw.classList.add('destacar');
+      } else {
+        est.textContent = d.contrato.enSector ? '¡OBJETIVO EN ESTE SECTOR! ▸' : 'BUSCAR ▸';
+        est.className = `hc-estado ${d.contrato.enSector ? 'aqui' : 'buscar'}`;
+        cw.classList.toggle('destacar', d.contrato.enSector);
+      }
+    } else {
+      cw.classList.add('hidden');
+      cw.classList.remove('destacar');
+    }
     $('val-creditos').textContent = formatear(d.creditos);
     $('val-strikes').textContent = '●'.repeat(d.strikes) + '○'.repeat(Math.max(0, d.strikesMax - d.strikes));
     $('hud-recompensa').classList.toggle('hidden', d.recompensa <= 0);
@@ -234,8 +266,31 @@ export interface MarkerRef {
 export class Marcadores {
   private markers: MarkerInterno[] = [];
   private cont = $('markers');
+  /** zonas reservadas de paneles del HUD (px de pantalla): el marcador se aparta */
+  private zonas: { x0: number; y0: number; x1: number; y1: number }[] = [];
+  // temporales reutilizados (sin asignaciones por fotograma)
+  private v = new THREE.Vector3();
+
+  /** Mide las zonas reservadas leyendo los paneles reales del DOM (con margen). */
+  medirZonas() {
+    const margen = 14;
+    this.zonas = [];
+    for (const sel of ['.hud-tl', '.hud-tr', '.hud-bl', '.hud-br']) {
+      const el = document.querySelector(sel) as HTMLElement | null;
+      if (!el || el.classList.contains('hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0) continue;
+      this.zonas.push({
+        x0: r.left - margen, y0: r.top - margen,
+        x1: r.right + margen, y1: r.bottom + margen,
+      });
+    }
+  }
 
   agregar(clase: string, texto: string, objetivo: () => THREE.Vector3 | null, verDist = true): MarkerRef {
+    // DEDUPLICACIÓN: si ya existe un marcador igual (misma clase+texto) se quita antes
+    const dup = this.markers.find(m => m.clase === clase && m.texto === texto);
+    if (dup) { dup.el.remove(); this.markers.splice(this.markers.indexOf(dup), 1); }
     const el = document.createElement('div');
     el.className = `marker ${clase}`;
     el.innerHTML = `<div class="m-icono">${texto}</div>${verDist ? '<div class="m-dist"></div>' : ''}`;
@@ -257,7 +312,7 @@ export class Marcadores {
   }
 
   actualizar(cam: THREE.PerspectiveCamera, ancho: number, alto: number) {
-    const v = new THREE.Vector3();
+    const v = this.v;
     for (const m of this.markers) {
       const pos = m.objetivo();
       if (!pos) { m.el.style.display = 'none'; continue; }
@@ -273,15 +328,34 @@ export class Marcadores {
         m.el.style.opacity = '0.45';
       } else {
         m.el.style.opacity = '1';
+        // ZONAS RESERVADAS: si cae dentro de un panel, se desplaza al hueco libre más cercano
+        for (const z of this.zonas) {
+          if (x > z.x0 && x < z.x1 && y > z.y0 && y < z.y1) {
+            const arriba = y - z.y0, abajo = z.y1 - y;
+            const izq = x - z.x0, der = z.x1 - x;
+            const minV = Math.min(arriba, abajo), minH = Math.min(izq, der);
+            if (minV < minH) y = arriba < abajo ? z.y0 : z.y1;
+            else x = izq < der ? z.x0 : z.x1;
+            x = Math.max(20, Math.min(ancho - 20, x));
+            y = Math.max(20, Math.min(alto - 20, y));
+            m.el.style.opacity = '0.85';
+          }
+        }
       }
       m.el.style.display = '';
       m.el.style.left = `${x}px`;
       m.el.style.top = `${y}px`;
-      const dist = Math.round(cam.position.distanceTo(pos));
+      // distancia legible: km con 1 decimal a partir de 1.000 m
+      const dist = cam.position.distanceTo(pos);
       const d = m.el.querySelector('.m-dist');
-      if (d) d.textContent = `${dist} m`;
+      if (d) d.textContent = dist >= 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`;
     }
   }
+}
+
+/** Formatea una distancia para paneles (m / km con un decimal). */
+export function formatearDist(m: number): string {
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 }
 
 export function mostrarHud(vis: boolean) {

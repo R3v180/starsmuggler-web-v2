@@ -1,0 +1,623 @@
+     1→/* ============================================================
+     2→   StarSmuggler Web — Menús (DOM)
+     3→   Principal · Arranque · Estación (mercado, astillero,
+     4→   contratos, reparación, gris/negro, sobornos) · Mapa ·
+     5→   Opciones · Pausa · Muerte.
+     6→   ============================================================ */
+     7→import {
+     8→  Estado, bodegaMax, defNaveActiva, cargaTotal, naveActiva, suspendido,
+     9→} from './state';
+    10→import {
+    11→  MERCANCIAS, mercancia, ESTACIONES, SECTORES, sectorDef, NAVES, MEJORAS, ARMAS,
+    12→  BALANCE, formatear, NOTICIAS_BASE,
+    13→} from './data';
+    14→import { precioLegal, precioContrabando } from './economy';
+    15→import { audio } from './audio';
+    16→
+    17→export interface AccionesEstacion {
+    18→  comprar(estId: string, mercId: string, cantidad: number): void;
+    19→  vender(estId: string, mercId: string, cantidad: number, robado: boolean): void;
+    20→  comprarNave(naveId: string): void;
+    21→  cambiarNave(indice: number): void;
+    22→  comprarMejora(mejoraId: string): void;
+    23→  reparar(): void;
+    24→  aceptarContrato(id: number): void;
+    25→  abandonarContrato(id: number): void;
+    26→  sobornar(): void;
+    27→  comprarLicencia(): void;
+    28→  despegar(): void;
+    29→}
+    30→
+    31→export class Menus {
+    32→  private raiz = document.getElementById('menu-root')!;
+    33→  sensibilidad = 1;
+    34→
+    35→  ocultar() { this.raiz.classList.add('hidden'); this.raiz.innerHTML = ''; }
+    36→  mostrar() { this.raiz.classList.remove('hidden'); }
+    37→
+    38→  private pantalla(clase = '') {
+    39→    const p = document.createElement('div');
+    40→    p.className = `pantalla ${clase}`;
+    41→    this.raiz.innerHTML = '';
+    42→    this.raiz.appendChild(p);
+    43→    return p;
+    44→  }
+    45→
+    46→  private boton(texto: string, onClick: () => void, clase = ''): HTMLButtonElement {
+    47→    const b = document.createElement('button');
+    48→    b.className = `btn ${clase}`;
+    49→    b.textContent = texto;
+    50→    b.addEventListener('click', () => { audio.clic(); onClick(); });
+    51→    b.addEventListener('mouseenter', () => audio.hover());
+    52→    return b;
+    53→  }
+    54→
+    55→  /* ================= MENÚ PRINCIPAL ================= */
+    56→  menuPrincipal(onNueva: () => void, onContinuar: () => void, hayPartida: boolean, onOpciones: () => void, onControles: () => void) {
+    57→    const p = this.pantalla();
+    58→    const titulo = document.createElement('div');
+    59→    titulo.className = 'menu-titulo';
+    60→    titulo.innerHTML = 'STAR<span style="color:var(--cian)">SMUGGLER</span>';
+    61→    const sub = document.createElement('div');
+    62→    sub.className = 'menu-sub';
+    63→    sub.textContent = 'COMERCIA · SAQUEA · CAZA';
+    64→    p.append(titulo, sub);
+    65→    const fila = document.createElement('div');
+    66→    fila.className = 'menu-botones';
+    67→    const bNueva = this.boton('NUEVA PARTIDA', onNueva, 'primario');
+    68→    const bCont = this.boton('CONTINUAR', onContinuar);
+    69→    if (!hayPartida) bCont.disabled = true;
+    70→    const bOpc = this.boton('OPCIONES', onOpciones);
+    71→    const bCtrl = this.boton('CONTROLES', onControles);
+    72→    fila.append(bNueva, bCont, bOpc, bCtrl);
+    73→    p.appendChild(fila);
+    74→    const verso = document.createElement('div');
+    75→    verso.className = 'menu-verso';
+    76→    verso.textContent = 'EDICIÓN WEB · THREE.JS · ASSETS CC0';
+    77→    p.appendChild(verso);
+    78→  }
+    79→
+    80→  /* ================= SELECCIÓN DE ARRANQUE ================= */
+    81→  seleccionArranque(onElegir: (a: 'carguero' | 'armada' | 'cazador') => void, onVolver: () => void) {
+    82→    const p = this.pantalla();
+    83→    const t = document.createElement('div');
+    84→    t.className = 'menu-titulo'; t.style.fontSize = '34px'; t.textContent = 'ELIGE TU ARRANQUE';
+    85→    const s = document.createElement('div');
+    86→    s.className = 'menu-sub'; s.textContent = 'TU NAVE MARCA TU VIDA (LUEGO PODRÁS COMPRAR OTRAS)';
+    87→    p.append(t, s);
+    88→    const cont = document.createElement('div');
+    89→    cont.className = 'arranques';
+    90→
+    91→    const opciones: { id: 'carguero' | 'armada' | 'cazador'; titulo: string; rol: string; clase: string; nave: string; desc: string; stats: [string, string][] }[] = [
+    92→      {
+    93→        id: 'carguero', titulo: 'CARGUERO', rol: 'COMERCIANTE', clase: 'comerciante', nave: 'Mulo',
+    94→        desc: 'Empiezas con 1.500 cr y una bodega de 20. Compra barato, vende caro, huye de los piratas. El camino honrado (casi siempre).',
+    95→        stats: [['Nave', 'Mulo'], ['Créditos', '1.500'], ['Reputación', '50'], ['Calor', '0'], ['Bodega', '20'], ['Armas', 'Láser ligero']],
+    96→      },
+    97→      {
+    98→        id: 'armada', titulo: 'NAVE ARMADA', rol: 'PIRATA', clase: 'pirata', nave: 'Cuervo',
+    99→        desc: 'Empiezas con 800 cr, calor 15 y un Cuervo con iones, tractor e inhibidor. El negocio es el botín: incapacita, saquea, blanquea.',
+   100→        stats: [['Nave', 'Cuervo'], ['Créditos', '800'], ['Reputación', '40'], ['Calor', '15'], ['Bodega', '8'], ['Armas', 'Láser + Iones + Tractor + Inhibidor']],
+   101→      },
+   102→      {
+   103→        id: 'cazador', titulo: 'CAZADOR CON LICENCIA', rol: 'CAZARRECOMPENSAS', clase: 'cazarrecompensas', nave: 'Sabueso',
+   104→        desc: 'Empiezas con 1.000 cr, licencia vigente y reputación 60. Acepta contratos del tablón, rastrea y cobra. Vivos pagan más.',
+   105→        stats: [['Nave', 'Sabueso'], ['Créditos', '1.000'], ['Reputación', '60'], ['Calor', '0'], ['Bodega', '6'], ['Armas', 'Láser + Iones + Tractor + Escáner']],
+   106→      },
+   107→    ];
+   108→
+   109→    for (const o of opciones) {
+   110→      const card = document.createElement('div');
+   111→      card.className = 'arranque';
+   112→      card.innerHTML = `
+   113→        <h3>${o.titulo}</h3>
+   114→        <div class="rol ${o.clase}">${o.rol}</div>
+   115→        <p>${o.desc}</p>
+   116→        <div class="stats">${o.stats.map(([k, v]) => `<div>${k}</div><b>${v}</b>`).join('')}</div>`;
+   117→      card.addEventListener('click', () => { audio.confirmar(); onElegir(o.id); });
+   118→      card.addEventListener('mouseenter', () => audio.hover());
+   119→      cont.appendChild(card);
+   120→    }
+   121→    p.appendChild(cont);
+   122→    const volver = this.boton('← VOLVER', onVolver, 'mini menu-volver');
+   123→    p.appendChild(volver);
+   124→  }
+   125→
+   126→  /* ================= ESTACIÓN ================= */
+   127→  estacion(estId: string, e: Estado, acc: AccionesEstacion, resumen: { ganado: number; rep: number; calor: number }) {
+   128→    const est = ESTACIONES.find(x => x.id === estId)!;
+   129→    const mercado = e.mercados[estId];
+   130→    const def = defNaveActiva(e);
+   131→    const p = this.pantalla();
+   132→    const recargo = e.reputacion < BALANCE.reputacion.umbral_recargo ? ` · RECARGO +15 %` : '';
+   133→    p.innerHTML = `
+   134→      <div class="estacion-header">
+   135→        <div><div class="estacion-nombre">${est.nombre.toUpperCase()}</div>
+   136→        <div style="font-size:12px;color:var(--texto-dim);letter-spacing:2px">${sectorDef(est.sector).nombre.toUpperCase()} · ${est.tipo === 'legal' ? 'ESTACIÓN LEGAL' : 'MERCADO NEGRO'}${recargo}</div></div>
+   137→        <div class="estacion-info"><div class="cr">${formatear(e.creditos)} CR</div>
+   138→        <div>REP ${Math.round(e.reputacion)} · CALOR ${Math.round(e.calor)}</div></div>
+   139→      </div>
+   140→      ${est.tipo === 'legal' && e.reputacion < BALANCE.reputacion.umbral_veto ? `<div style="color:var(--rojo);font-family:var(--fuente-tit);font-size:14px;letter-spacing:2px">⚠ VETADO EN ESTACIONES LEGALES — SOLO PUEDES REPARAR</div>` : ''}
+   141→    `;
+   142→
+   143→    // ticker de noticias
+   144→    const noticias = [...NOTICIAS_BASE];
+   145→    if (e.eventos.some(ev => ev.tipo === 'redada')) noticias.unshift('ALERTA: redada policial en marcha.');
+   146→    const ticker = document.createElement('div');
+   147→    ticker.className = 'ticker';
+   148→    ticker.innerHTML = `<div class="ticker-inner">◆ ${noticias.join(' ◆ ')}</div>`;
+   149→    p.appendChild(ticker);
+   150→
+   151→    // pestañas
+   152→    const tabs = document.createElement('div');
+   153→    tabs.className = 'tabs';
+   154→    const servicios = [...est.servicios];
+   155→    if (est.tipo === 'legal' && e.reputacion >= BALANCE.reputacion.umbral_veto) {
+   156→      if (!e.licenciaCaza && !suspendido(e)) servicios.push('licencia');
+   157→    }
+   158→    const nombres: Record<string, string> = {
+   159→      mercado: 'MERCADO', astillero: 'ASTILLERO', contratos: 'CONTRATOS', reparacion: 'REPARACIÓN',
+   160→      mercado_gris: 'MERCADO GRIS', mercado_negro: 'MERCADO NEGRO', sobornos: 'SOBORNOS', mejoras_ilegales: 'MEJORAS', licencia: 'LICENCIA',
+   161→    };
+   162→    const panel = document.createElement('div');
+   163→    panel.className = 'panel-estacion';
+   164→    const tabDefs: { id: string; ilegal?: boolean; render: () => void }[] = [];
+   165→
+   166→    const veto = est.tipo === 'legal' && e.reputacion < BALANCE.reputacion.umbral_veto;
+   167→
+   168→    if (servicios.includes('mercado') && !veto) tabDefs.push({ id: 'mercado', render: () => this.panelMercado(est, e, panel, acc, 'legal') });
+   169→    if (servicios.includes('mercado_gris') && !veto) tabDefs.push({ id: 'mercado_gris', ilegal: true, render: () => this.panelMercado(est, e, panel, acc, 'gris') });
+   170→    if (servicios.includes('mercado_negro')) tabDefs.push({ id: 'mercado_negro', ilegal: true, render: () => this.panelMercado(est, e, panel, acc, 'negro') });
+   171→    if (servicios.includes('astillero') && !veto) tabDefs.push({ id: 'astillero', render: () => this.panelAstillero(e, panel, acc) });
+   172→    if (servicios.includes('mejoras_ilegales')) tabDefs.push({ id: 'mejoras_ilegales', render: () => this.panelAstillero(e, panel, acc, true) });
+   173→    if (servicios.includes('contratos') && !veto) tabDefs.push({ id: 'contratos', render: () => this.panelContratos(e, panel, acc) });
+   174→    if (servicios.includes('reparacion')) tabDefs.push({ id: 'reparacion', render: () => this.panelReparacion(e, panel, acc) });
+   175→    if (servicios.includes('sobornos')) tabDefs.push({ id: 'sobornos', render: () => this.panelSobornos(e, panel, acc) });
+   176→    if (servicios.includes('licencia')) tabDefs.push({ id: 'licencia', render: () => this.panelLicencia(e, panel, acc) });
+   177→
+   178→    let activa = 0;
+   179→    const activar = (i: number) => {
+   180→      activa = i;
+   181→      [...tabs.children].forEach((c, j) => (c as HTMLElement).classList.toggle('activa', j === i));
+   182→      tabDefs[i].render();
+   183→    };
+   184→    tabDefs.forEach((td, i) => {
+   185→      const t = document.createElement('div');
+   186→      t.className = `tab ${td.ilegal ? 'ilegal' : ''}`;
+   187→      t.textContent = nombres[td.id];
+   188→      t.addEventListener('click', () => { audio.clic(); activar(i); });
+   189→      t.addEventListener('mouseenter', () => audio.hover());
+   190→      tabs.appendChild(t);
+   191→    });
+   192→    p.appendChild(tabs);
+   193→    p.appendChild(panel);
+   194→    if (tabDefs.length === 0) {
+   195→      panel.innerHTML = '<div style="color:var(--texto-dim);padding:30px;text-align:center">Sin servicios disponibles para ti… la ley no olvida.</div>';
+   196→    }
+   197→
+   198→    // resumen de viaje + despegar
+   199→    if (resumen.ganado !== 0 || resumen.rep !== 0 || resumen.calor !== 0) {
+   200→      const r = document.createElement('div');
+   201→      r.className = 'resumen';
+   202→      r.innerHTML = `
+   203→        <div>ÚLTIMA RUTA</div>
+   204→        <div>CRÉDITOS <b style="color:${resumen.ganado >= 0 ? 'var(--verde)' : 'var(--rojo)'}">${resumen.ganado >= 0 ? '+' : ''}${formatear(resumen.ganado)}</b></div>
+   205→        <div>REP <b>${resumen.rep >= 0 ? '+' : ''}${resumen.rep.toFixed(1)}</b></div>
+   206→        <div>CALOR <b>${resumen.calor >= 0 ? '+' : ''}${resumen.calor.toFixed(0)}</b></div>`;
+   207→      p.appendChild(r);
+   208→    }
+   209→    const filaBtn = document.createElement('div');
+   210→    filaBtn.style.cssText = 'display:flex;gap:14px;margin-top:18px';
+   211→    const bDespegar = this.boton('DESPEGAR ▲', () => acc.despegar(), 'primario');
+   212→    filaBtn.appendChild(bDespegar);
+   213→    p.appendChild(filaBtn);
+   214→
+   215→    if (tabDefs.length) activar(0);
+   216→  }
+   217→
+   218→  /* ---------- panel mercado ---------- */
+   219→  private panelMercado(est: (typeof ESTACIONES)[number], e: Estado, panel: HTMLDivElement, acc: AccionesEstacion, modo: 'legal' | 'gris' | 'negro') {
+   220→    const mercado = e.mercados[est.id];
+   221→    const bMax = bodegaMax(e);
+   222→    const usado = cargaTotal(e);
+   223→    let html = `<table class="mercado-tabla"><tr>
+   224→      <th>MERCANCÍA</th><th>COMPRA</th><th>VENTA</th><th>STOCK</th><th>LLEVAS</th><th>TEND.</th><th>MEJOR VENTA</th><th></th>
+   225→    </tr>`;
+   226→    for (const m of MERCANCIAS) {
+   227→      let info: { compra: number; venta: number; stock: number; tendencia: number };
+   228→      let mostrar = true;
+   229→      if (modo === 'legal') {
+   230→        mostrar = m.legal;
+   231→        info = precioLegal(m, est, mercado);
+   232→      } else if (modo === 'negro') {
+   233→        mostrar = m.contrabando;
+   234→        info = precioContrabando(m, est, mercado, 'sigma');
+   235→      } else { // gris: solo contrabando (venta)
+   236→        mostrar = m.contrabando;
+   237→        info = precioContrabando(m, est, mercado, 'gris');
+   238→      }
+   239→      if (!mostrar) continue;
+   240→      const lleva = e.carga[m.id] ?? 0;
+   241→      const llevaRob = e.cargaRobada[m.id] ?? 0;
+   242→      // mejor destino para esta mercancía (aprox)
+   243→      let mejorDest = '—', mejorPrecio = info.venta;
+   244→      for (const est2 of ESTACIONES) {
+   245→        if (est2.id === est.id) continue;
+   246→        if (est2.tipo === 'mercado_negro') {
+   247→          if (m.contrabando) { const p = m.base * 0.55; if (p > mejorPrecio) { mejorPrecio = p; mejorDest = est2.nombre; } }
+   248→        } else if (m.contrabando && est2.servicios.includes('mercado_gris')) {
+   249→          const p = m.base * BALANCE.cazarrecompensas.vivo_multiplicador * 0 + m.base * 1.9 * 0.95;
+   250→          if (p > mejorPrecio) { mejorPrecio = p; mejorDest = est2.nombre; }
+   251→        } else if (!m.contrabando) {
+   252→          const p = m.base * (est2.mult[m.id] ?? 1) * 0.95;
+   253→          if (p > mejorPrecio) { mejorPrecio = p; mejorDest = est2.nombre; }
+   254→        }
+   255→      }
+   256→      const tend = info.tendencia > 0 ? '<span style="color:var(--verde)">▲</span>' : info.tendencia < 0 ? '<span style="color:var(--rojo)">▼</span>' : '—';
+   257→      html += `<tr>
+   258→        <td>${m.nombre}${m.contrabando ? ' <span class="ilegal-badge">ILEGAL</span>' : ''}</td>
+   259→        <td class="m-precio ${info.compra && info.compra < m.base ? 'barato' : ''}">${modo === 'gris' ? '—' : formatear(info.compra)}</td>
+   260→        <td class="m-precio">${formatear(info.venta)}</td>
+   261→        <td class="m-stock">${Math.round(info.stock)}</td>
+   262→        <td class="m-tienes">${lleva > 0 ? lleva : ''}${llevaRob > 0 ? ` <span style="color:var(--rojo)">(+${llevaRob} robado)</span>` : ''}</td>
+   263→        <td class="m-tend">${tend}</td>
+   264→        <td class="m-stock">${mejorDest === '—' ? '—' : `${mejorDest} · ${formatear(mejorPrecio)}`}</td>
+   265→        <td><div class="m-btns">
+   266→          ${modo !== 'gris' ? `<button class="btn mini compra" data-c="1" data-m="${m.id}">×1</button><button class="btn mini compra" data-c="5" data-m="${m.id}">×5</button><button class="btn mini compra" data-m="${m.id}" data-c="max">MÁX</button>` : ''}
+   267→          ${lleva > 0 ? `<button class="btn mini venta" data-v="1" data-m="${m.id}">V×1</button><button class="btn mini venta" data-v="max" data-m="${m.id}">V MÁX</button>` : ''}
+   268→        </div></td>
+   269→      </tr>`;
+   270→    }
+   271→    html += `</table>
+   272→      <div style="margin-top:12px;font-size:13px;color:var(--texto-dim)">BODEGA: ${usado}/${bMax} · Los precios suben al comprar y bajan al vender (se recuperan con el tiempo).</div>`;
+   273→    if (modo === 'negro') {
+   274→      // venta de botín robado
+   275→      const robadas = Object.entries(e.cargaRobada).filter(([, c]) => c > 0);
+   276→      if (robadas.length) {
+   277→        html += `<div style="margin-top:18px;font-family:var(--fuente-tit);letter-spacing:2px;color:#ff8d80">BOTÍN ROBADO — se compra al 55 % del valor</div>
+   278→        <table class="mercado-tabla"><tr><th>MERCANCÍA</th><th>UNIDADES</th><th>PAGO</th><th></th></tr>`;
+   279→        for (const [id, cant] of robadas) {
+   280→          const m = mercancia(id);
+   281→          const pago = Math.round(m.base * (est.compra_robado_fraccion ?? 0.55) * cant);
+   282→          html += `<tr><td>${m.nombre}</td><td class="m-tienes">${cant}</td><td class="m-precio" style="color:var(--ambar)">${formatear(pago)} cr</td>
+   283→          <td><button class="btn mini venta" data-robado="${m.id}">VENDER TODO</button></td></tr>`;
+   284→        }
+   285→        html += `</table>`;
+   286→      }
+   287→    }
+   288→    panel.innerHTML = html;
+   289→    panel.querySelectorAll('button[data-c]').forEach(b => {
+   290→      (b as HTMLButtonElement).addEventListener('click', () => {
+   291→        const mId = (b as HTMLElement).dataset.m!;
+   292→        const m = mercancia(mId);
+   293→        const precio = modo === 'legal'
+   294→          ? precioLegal(m, est, mercado).compra
+   295→          : precioContrabando(m, est, mercado, 'sigma').compra;
+   296→        let cant = (b as HTMLElement).dataset.c === 'max'
+   297→          ? Math.floor(Math.min(bMax - usado, e.creditos / (precio || 1)))
+   298→          : parseInt((b as HTMLElement).dataset.c!);
+   299→        if (mId && cant > 0) acc.comprar(est.id, mId, cant);
+   300→      });
+   301→    });
+   302→    panel.querySelectorAll('button[data-v]').forEach(b => {
+   303→      (b as HTMLButtonElement).addEventListener('click', () => {
+   304→        const m = (b as HTMLElement).dataset.m!;
+   305→        const cant = (b as HTMLElement).dataset.v === 'max' ? (e.carga[m] ?? 0) : 1;
+   306→        if (cant > 0) acc.vender(est.id, m, cant, false);
+   307→      });
+   308→    });
+   309→    panel.querySelectorAll('button[data-robado]').forEach(b => {
+   310→      (b as HTMLButtonElement).addEventListener('click', () => {
+   311→        const m = (b as HTMLElement).dataset.robado!;
+   312→        if ((e.cargaRobada[m] ?? 0) > 0) acc.vender(est.id, m, e.cargaRobada[m], true);
+   313→      });
+   314→    });
+   315→  }
+   316→
+   317→  /* ---------- panel astillero ---------- */
+   318→  private panelAstillero(e: Estado, panel: HTMLDivElement, acc: AccionesEstacion, ilegal = false) {
+   319→    let html = ilegal
+   320→      ? '<div style="color:#ff8d80;font-family:var(--fuente-tit);letter-spacing:2px;margin-bottom:14px">MEJORAS «ESPECIALES» — SIN PREGUNTAS</div>'
+   321→      : '';
+   322→    for (const n of NAVES) {
+   323→      const poseida = e.flota.some(f => f.id === n.id);
+   324→      const activa = defNaveActiva(e).id === n.id;
+   325→      if (n.precio === 0 && !poseida) continue;
+   326→      const equipoDesc = [
+   327→        ...n.armas.map(a => ARMAS[a].nombre),
+   328→        ...(n.equipo_fijo ?? []).map(eq => eq.replace(/_/g, ' ')),
+   329→      ].join(' · ');
+   330→      html += `<div class="nave-card ${activa ? 'propia' : ''}">
+   331→        <div style="flex:1">
+   332→          <h4>${n.nombre.toUpperCase()} ${activa ? '<span style="color:var(--cian);font-size:12px">— ACTIVA</span>' : ''}</h4>
+   333→          <div class="nave-rol ${n.rol}">${n.rol.toUpperCase()}${n.requiere_licencia_caza ? ' · REQUIERE LICENCIA' : ''}</div>
+   334→          <div class="nave-stats">
+   335→            <div>CASCO <b>${n.casco}</b></div><div>ESCUDO <b>${n.escudo}</b></div>
+   336→            <div>VEL <b>${n.vel_max}</b></div><div>BOOST <b>${n.vel_boost}</b></div>
+   337→            <div>GIRO <b>${n.giro_deg_s}°/s</b></div><div>BODEGA <b>${n.bodega}</b></div>
+   338→          </div>
+   339→          <div class="nave-equipa">${equipoDesc}</div>
+   340→          <div style="font-size:12.5px;color:var(--texto-dim);margin-top:6px">${n.desc}</div>
+   341→        </div>
+   342→        <div class="nave-acciones">
+   343→          ${!poseida ? `<div class="nave-precio">${formatear(n.precio)} cr</div>
+   344→            <button class="btn mini ${e.creditos >= n.precio && (!n.requiere_licencia_caza || e.licenciaCaza) ? 'compra' : ''}" data-nave="${n.id}" ${(e.creditos < n.precio || (n.requiere_licencia_caza && !e.licenciaCaza)) ? 'disabled' : ''} title="${e.creditos < n.precio ? 'Créditos insuficientes (' + formatear(n.precio) + ' cr)' : 'Requiere licencia de caza'}">COMPRAR</button>`
+   345→          : poseida && !activa ? `<button class="btn mini" data-cambiar="${n.id}">EMBARCAR</button>` : ''}
+   346→        </div>
+   347→      </div>`;
+   348→    }
+   349→    html += `<div style="font-family:var(--fuente-tit);letter-spacing:2px;margin:20px 0 10px;color:var(--cian)">MEJORAS DE LA NAVE ACTIVA (${defNaveActiva(e).nombre.toUpperCase()})</div>`;
+   350→    const nave = naveActiva(e);
+   351→    for (const mj of MEJORAS) {
+   352→      const tiene = nave.mejoras.includes(mj.id);
+   353→      html += `<div class="nave-card" style="padding:10px 18px">
+   354→        <div style="flex:1"><b style="font-family:var(--fuente-tit);letter-spacing:1px">${mj.nombre.toUpperCase()}</b>
+   355→        <div style="font-size:12.5px;color:var(--texto-dim)">${mj.desc}</div></div>
+   356→        <div class="nave-acciones">${tiene
+   357→          ? '<span style="color:var(--verde);font-family:var(--fuente-tit);font-size:13px">INSTALADA</span>'
+   358→          : `<div class="nave-precio" style="font-size:17px">${formatear(mj.precio)} cr</div>
+   359→             <button class="btn mini ${e.creditos >= mj.precio ? 'compra' : ''}" data-mejora="${mj.id}" ${e.creditos < mj.precio ? 'disabled' : ''} title="${e.creditos < mj.precio ? 'Créditos insuficientes (' + formatear(mj.precio) + ' cr)' : 'Instalar mejora'}">INSTALAR</button>`}</div>
+   360→      </div>`;
+   361→    }
+   362→    panel.innerHTML = html;
+   363→    panel.querySelectorAll('button[data-nave]').forEach(b => {
+   364→      (b as HTMLButtonElement).addEventListener('click', () => acc.comprarNave((b as HTMLElement).dataset.nave!));
+   365→    });
+   366→    panel.querySelectorAll('button[data-cambiar]').forEach(b => {
+   367→      (b as HTMLButtonElement).addEventListener('click', () => acc.cambiarNave(e.flota.findIndex(f => f.id === (b as HTMLElement).dataset.cambiar)));
+   368→    });
+   369→    panel.querySelectorAll('button[data-mejora]').forEach(b => {
+   370→      (b as HTMLButtonElement).addEventListener('click', () => acc.comprarMejora((b as HTMLElement).dataset.mejora!));
+   371→    });
+   372→  }
+   373→
+   374→  /* ---------- panel contratos ---------- */
+   375→  private panelContratos(e: Estado, panel: HTMLDivElement, acc: AccionesEstacion) {
+   376→    const hayActivo = e.contratos.some(c => c.estado === 'activo');
+   377→    let html = `<div style="font-size:13px;color:var(--texto-dim);margin-bottom:14px">
+   378→      Tablón de recompensas. Los objetivos <b style="color:var(--ambar)">VIVOS pagan ×1,6</b>: incapacítalo con iones y remólcalo con el tractor (T) hasta una estación legal.
+   379→      <br>Se refresca cada ${BALANCE.cazarrecompensas.refresco_min} min. ${e.licenciaCaza ? '' : '<b style="color:var(--rojo)">Necesitas licencia de caza para cobrar.</b>'}</div>`;
+   380→    if (!hayActivo) html += '<div style="color:var(--texto-dim);padding:20px;text-align:center">Sin contratos activos. Vuelve más tarde.</div>';
+   381→    for (const c of e.contratos) {
+   382→      if (c.estado !== 'activo') continue;
+   383→      const pendienteCobro = c.estado === 'activo' && (e.remolcando === c.id || e.pruebaContrato === c.id);
+   384→      html += `<div class="contrato">
+   385→        <div>
+   386→          <div class="c-nombre">${c.nombre}</div>
+   387→          <div class="c-info">Nivel <b class="peligro-${c.nivel}">${c.nivel}</b> · Última vez visto: <b style="color:var(--cian)">${sectorDef(c.sectorVisto).nombre}</b> · Estado: ${pendienteCobro ? '<b style="color:var(--verde)">¡ENTREGABLE AQUÍ!</b>' : 'prófugo'}</div>
+   388→        </div>
+   389→        <div style="text-align:right">
+   390→          <div class="c-recompensa">${formatear(c.recompensaViva)} cr</div>
+   391→          <div style="font-size:11px;color:var(--texto-dim)">vivo · ${formatear(c.recompensaMuerto)} muerto</div>
+   392→          ${pendienteCobro
+   393→            ? `<button class="btn mini compra" data-cobrar="${c.id}" style="margin-top:6px">COBRAR</button>`
+   394→            : `<button class="btn mini" data-aceptar="${c.id}" style="margin-top:6px">ACEPTAR</button>
+   395→               <button class="btn mini peligro" data-abandonar="${c.id}" style="margin-top:6px">ABANDONAR</button>`}
+   396→        </div>
+   397→      </div>`;
+   398→    }
+   399→    panel.innerHTML = html;
+   400→    panel.querySelectorAll('button[data-aceptar]').forEach(b => {
+   401→      (b as HTMLButtonElement).addEventListener('click', () => acc.aceptarContrato(parseInt((b as HTMLElement).dataset.aceptar!)));
+   402→    });
+   403→    panel.querySelectorAll('button[data-abandonar]').forEach(b => {
+   404→      (b as HTMLButtonElement).addEventListener('click', () => acc.abandonarContrato(parseInt((b as HTMLElement).dataset.abandonar!)));
+   405→    });
+   406→    panel.querySelectorAll('button[data-cobrar]').forEach(b => {
+   407→      (b as HTMLButtonElement).addEventListener('click', () => acc.aceptarContrato(parseInt((b as HTMLElement).dataset.cobrar!)));
+   408→    });
+   409→  }
+   410→
+   411→  /* ---------- panel reparación ---------- */
+   412→  private panelReparacion(e: Estado, panel: HTMLDivElement, acc: AccionesEstacion) {
+   413→    const nave = naveActiva(e);
+   414→    const def = defNaveActiva(e);
+   415→    const falta = def.casco - nave.casco;
+   416→    const coste = Math.ceil(falta * BALANCE.reparacion_cr_por_punto);
+   417→    panel.innerHTML = `
+   418→      <div style="display:flex;gap:40px;align-items:center;padding:14px 4px">
+   419→        <div style="flex:1">
+   420→          <div style="font-family:var(--fuente-tit);font-size:19px;letter-spacing:2px">CASCO DE ${def.nombre.toUpperCase()}</div>
+   421→          <div style="color:var(--texto-dim);font-size:14px;margin-top:8px">Integridad: <b style="color:${falta > def.casco * 0.6 ? 'var(--rojo)' : falta > 0 ? 'var(--ambar)' : 'var(--verde)'}">${Math.round(def.casco - falta)}/${def.casco}</b></div>
+   422→          <div style="color:var(--texto-dim);font-size:14px;margin-top:6px">El escudo se recarga solo. El casco, no.</div>
+   423→        </div>
+   424→        <div style="text-align:right">
+   425→          <div class="nave-precio" style="font-size:20px">${formatear(coste)} cr</div>
+   426→          <button class="btn mini compra" id="btn-reparar" ${falta <= 0 || e.creditos < coste ? 'disabled' : ''}>${falta <= 0 ? 'SIN DAÑOS' : 'REPARAR TODO'}</button>
+   427→        </div>
+   428→      </div>`;
+   429→    const br = panel.querySelector('#btn-reparar') as HTMLButtonElement;
+   430→    br?.addEventListener('click', () => acc.reparar());
+   431→  }
+   432→
+   433→  /* ---------- panel sobornos ---------- */
+   434→  private panelSobornos(e: Estado, panel: HTMLDivElement, acc: AccionesEstacion) {
+   435→    const puntos = Math.ceil(e.calor);
+   436→    const coste = puntos * BALANCE.calor.soborno_cr_por_punto;
+   437→    panel.innerHTML = `
+   438→      <div style="padding:14px 4px">
+   439→        <div style="font-family:var(--fuente-tit);font-size:19px;letter-spacing:2px;color:#ff8d80">«LIMPIEZA DE FICHA»</div>
+   440→        <p style="color:var(--texto-dim);font-size:14px;line-height:1.7;margin:12px 0">
+   441→          El Refugio Sigma conoce a gente que conoce a gente.<br>
+   442→          Calor actual: <b style="color:var(--ambar)">${Math.round(e.calor)}</b> · Coste: <b style="color:var(--ambar)">${formatear(coste)} cr</b> (50 cr por punto).
+   443→        </p>
+   444→        <button class="btn mini peligro" id="btn-soborno" ${e.calor <= 0 || e.creditos < coste ? 'disabled' : ''}>
+   445→          ${e.calor <= 0 ? 'TU FICHA ESTÁ LIMPIA' : e.creditos < coste ? 'NO LLEVAS SUFICIENTE' : `PAGAR ${formatear(coste)} CR`}
+   446→        </button>
+   447→        ${e.reputacion >= 10 ? '' : '<div style="color:var(--texto-dim);font-size:12px;margin-top:10px">Ojo: con reputación tan baja las estaciones legales te vetan de todos modos.</div>'}
+   448→      </div>`;
+   449→    panel.querySelector('#btn-soborno')?.addEventListener('click', () => acc.sobornar());
+   450→  }
+   451→
+   452→  /* ---------- panel licencia ---------- */
+   453→  private panelLicencia(e: Estado, panel: HTMLDivElement, acc: AccionesEstacion) {
+   454→    panel.innerHTML = `
+   455→      <div style="padding:14px 4px">
+   456→        <div style="font-family:var(--fuente-tit);font-size:19px;letter-spacing:2px">LICENCIA DE CAZA</div>
+   457→        <p style="color:var(--texto-dim);font-size:14px;line-height:1.7;margin:12px 0">
+   458→          Habilita para cobrar contratos del tablón y pilotar el Sabueso.<br>
+   459→          Se suspende con 3 strikes en 30 min.
+   460→        </p>
+   461→        <button class="btn mini compra" id="btn-lic" ${e.creditos < BALANCE.licencia_caza_precio ? 'disabled' : ''}>
+   462→          ${e.licenciaCaza ? 'YA TIENES LICENCIA' : `TRAMITAR · ${formatear(BALANCE.licencia_caza_precio)} CR`}
+   463→        </button>
+   464→      </div>`;
+   465→    panel.querySelector('#btn-lic')?.addEventListener('click', () => acc.comprarLicencia());
+   466→  }
+   467→
+   468→  /* ================= MAPA ================= */
+   469→      mapa(e: Estado, onCerrar: () => void) {
+   470→    const p = this.pantalla();
+   471→    const posiciones: Record<string, [number, number]> = {
+   472→      s1: [260, 130], s2: [560, 130], s3: [260, 320], s4: [560, 320], s5: [410, 500],
+   473→    };
+   474→    const t = document.createElement('div');
+   475→    t.className = 'menu-titulo'; t.style.fontSize = '30px'; t.textContent = 'CARTA ESTELAR';
+   476→    p.appendChild(t);
+   477→    const div = document.createElement('div');
+   478→    div.style.cssText = 'margin-top:24px;background:rgba(4,12,18,.8);border:1px solid var(--panel-borde);padding:30px 40px 40px';
+   479→    const lineas = [['s1', 's2'], ['s1', 's3'], ['s2', 's4'], ['s3', 's4'], ['s3', 's5'], ['s4', 's5']]
+   480→      .map(([a, b]) => {
+   481→        const [x1, y1] = posiciones[a]; const [x2, y2] = posiciones[b];
+   482→        return `<line class="mapa-linea" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+   483→      }).join('');
+   484→    const nodos = SECTORES.map(s => {
+   485→      const [x, y] = posiciones[s.id];
+   486→      const actual = s.id === e.sector;
+   487→      const esSigma = s.id === 's5';
+   488→      return `<g>
+   489→        <circle cx="${x}" cy="${y}" r="42" class="mapa-sector ${actual ? 'actual' : ''}" data-sector="${s.id}" style="${esSigma ? 'stroke:#ff5a48;fill:rgba(255,90,72,.08)' : ''}"/>
+   490→        <text x="${x}" y="${y - 2}" class="mapa-label" style="font-size:13px">${s.nombre.split(' ')[0].toUpperCase()}</text>
+   491→        <text x="${x}" y="${y + 16}" class="mapa-sub">${s.seguridad.toUpperCase()}${s.id === e.sector ? ' · AQUÍ' : ''}</text>
+   492→      </g>`;
+   493→    }).join('');
+   494→    div.innerHTML = `<svg width="820" height="600" viewBox="0 0 820 600">
+   495→      ${lineas}${nodos}
+   496→    </svg>
+   497→    <div style="text-align:center;font-size:13px;color:var(--texto-dim);margin-top:10px">Salta volando hasta una puerta de salto (marcador púrpura) y pulsando F. Un salto cuesta tiempo de travesía… y puede haber inspecciones.</div>`;
+   498→    p.appendChild(div);
+   499→    p.appendChild(this.boton('CERRAR', onCerrar, 'mini'));
+   500→  }
+   501→
+   502→  /* ================= OPCIONES ================= */
+   503→  opciones(vols: { master: number; sfx: number; ui: number; music: number }, sens: number,
+   504→    onVol: (bus: 'master' | 'sfx' | 'ui' | 'music', v: number) => void,
+   505→    onSens: (v: number) => void, onCerrar: () => void) {
+   506→    const p = this.pantalla();
+   507→    const t = document.createElement('div');
+   508→    t.className = 'menu-titulo'; t.style.fontSize = '30px'; t.textContent = 'OPCIONES';
+   509→    p.appendChild(t);
+   510→    const cont = document.createElement('div');
+   511→    cont.style.marginTop = '30px';
+   512→    const filas: [string, string, number][] = [
+   513→      ['VOLUMEN GENERAL', 'master', vols.master],
+   514→      ['EFECTOS', 'sfx', vols.sfx],
+   515→      ['INTERFAZ', 'ui', vols.ui],
+   516→      ['MÚSICA', 'music', vols.music],
+   517→    ];
+   518→    for (const [label, bus, val] of filas) {
+   519→      const fila = document.createElement('div');
+   520→      fila.className = 'opcion-fila';
+   521→      fila.innerHTML = `<label>${label}</label>`;
+   522→      const input = document.createElement('input');
+   523→      input.type = 'range'; input.min = '0'; input.max = '100'; input.value = String(Math.round(val * 100));
+   524→      input.addEventListener('input', () => onVol(bus as 'master', parseInt(input.value) / 100));
+   525→      fila.appendChild(input);
+   526→      cont.appendChild(fila);
+   527→    }
+   528→    const filaSens = document.createElement('div');
+   529→    filaSens.className = 'opcion-fila';
+   530→    filaSens.innerHTML = `<label>SENSIBILIDAD DE RATÓN</label>`;
+   531→    const inputSens = document.createElement('input');
+   532→    inputSens.type = 'range'; inputSens.min = '40'; inputSens.max = '200'; inputSens.value = String(Math.round(sens * 100));
+   533→    inputSens.addEventListener('input', () => onSens(parseInt(inputSens.value) / 100));
+   534→    filaSens.appendChild(inputSens);
+   535→    cont.appendChild(filaSens);
+   536→    p.appendChild(cont);
+   537→    p.appendChild(this.boton('VOLVER', onCerrar, 'mini'));
+   538→  }
+   539→
+   540→  /* ================= CONTROLES ================= */
+   541→  controles(onCerrar: () => void) {
+   542→    const p = this.pantalla();
+   543→    const t = document.createElement('div');
+   544→    t.className = 'menu-titulo'; t.style.fontSize = '30px'; t.textContent = 'CONTROLES';
+   545→    p.appendChild(t);
+   546→    const tabla = document.createElement('table');
+   547→    tabla.className = 'controles-tabla';
+   548→    tabla.style.marginTop = '26px';
+   549→    tabla.innerHTML = `
+   550→      <tr><td>W / S</td><td>Acelerar / frenar</td></tr>
+   551→      <tr><td>A / D</td><td>Desplazamiento lateral</td></tr>
+   552→      <tr><td>ESPACIO / CTRL</td><td>Subir / bajar</td></tr>
+   553→      <tr><td>RATÓN</td><td>Guiñada y cabeceo (clic en pantalla para capturar)</td></tr>
+   554→      <tr><td>Q / E</td><td>Alabeo</td></tr>
+   555→      <tr><td>SHIFT</td><td>Boost (consume energía)</td></tr>
+   556→      <tr><td>CLIC IZQ.</td><td>Láser</td></tr>
+   557→      <tr><td>CLIC DER.</td><td>Cañón de iones (si lo llevas)</td></tr>
+   558→      <tr><td>T (mantener)</td><td>Rayo tractor (recoge / remolca)</td></tr>
+   559→      <tr><td>R / TAB</td><td>Fijar objetivo / siguiente</td></tr>
+   560→      <tr><td>V</td><td>Escáner / ping de rastreo</td></tr>
+   561→      <tr><td>C</td><td>Contramedidas</td></tr>
+   562→      <tr><td>X</td><td>Soltar 20 % de la carga</td></tr>
+   563→      <tr><td>F</td><td>Interactuar (atracar / saltar)</td></tr>
+   564→      <tr><td>M</td><td>Carta estelar</td></tr>
+   565→      <tr><td>N</td><td>Silenciar / activar música</td></tr>
+   566→      <tr><td>ESC</td><td>Pausa (volúmenes también en pausa → OPCIONES)</td></tr>`;
+   567→    p.appendChild(tabla);
+   568→    p.appendChild(this.boton('VOLVER', onCerrar, 'mini'));
+   569→  }
+   570→
+   571→  /* ================= PAUSA ================= */
+   572→  pausa(onContinuar: () => void, onGuardar: () => void, onOpciones: () => void, onSalir: () => void, onControles: () => void) {
+   573→    const p = this.pantalla();
+   574→    const t = document.createElement('div');
+   575→    t.className = 'pausa-titulo'; t.textContent = 'PAUSA';
+   576→    p.appendChild(t);
+   577→    const fila = document.createElement('div');
+   578→    fila.className = 'menu-botones';
+   579→    fila.append(
+   580→      this.boton('CONTINUAR', onContinuar, 'primario'),
+   581→      this.boton('GUARDAR PARTIDA', onGuardar),
+   582→      this.boton('OPCIONES', onOpciones),
+   583→      this.boton('CONTROLES', onControles),
+   584→      this.boton('ABANDONAR AL MENÚ', onSalir, 'peligro'),
+   585→    );
+   586→    p.appendChild(fila);
+   587→  }
+   588→
+   589→  /* ================= MUERTE ================= */
+   590→  muerte(detalles: { multa: number; cargaPerdida: number; seguro: boolean; recuperado: number }, onReaparecer: () => void) {
+   591→    const p = this.pantalla();
+   592→    const t = document.createElement('div');
+   593→    t.className = 'muerte-mensaje'; t.textContent = 'NAVE DESTRUIDA';
+   594→    const s = document.createElement('div');
+   595→    s.className = 'muerte-sub';
+   596→    s.innerHTML = `
+   597→      La cápsula de emergencia te ha salvado. La ley no.<br>
+   598→      Multa: <b style="color:var(--rojo)">−${formatear(detalles.multa)} cr</b> · Carga perdida: <b style="color:var(--rojo)">${detalles.cargaPerdida} u</b>
+   599→      ${detalles.seguro ? `<br><span style="color:var(--verde)">El seguro básico recupera ${formatear(detalles.recuperado)} cr de la carga.</span>` : ''}
+   600→      <br><span style="color:var(--texto-dim)">Reapareces atracado en la última estación.</span>`;
+   601→    p.append(t, s);
+   602→    p.appendChild(this.boton('REAPARECER', onReaparecer, 'primario'));
+   603→  }
+   604→
+   605→  /* ================= TRANSICIÓN DE SALTO ================= */
+   606→  salto(destino: string) {
+   607→    const el = document.getElementById('salto')!;
+   608→    el.classList.remove('hidden');
+   609→    const tunel = document.getElementById('salto-tunel')!;
+   610→    tunel.style.animation = 'none';
+   611→    void tunel.offsetWidth;
+   612→    tunel.style.animation = '';
+   613→    const txt = document.getElementById('salto-txt')!;
+   614→    txt.style.animation = 'none';
+   615→    void txt.offsetWidth;
+   616→    txt.style.animation = '';
+   617→    txt.textContent = `SALTANDO A ${destino.toUpperCase()}`;
+   618→    setTimeout(() => el.classList.add('hidden'), 5000);
+   619→  }
+   620→}
+   621→
+   622→export type { Estado };
+   623→

@@ -281,6 +281,17 @@ export const COLORES_FACCION: Record<Faccion, { primario: number; luz: number; e
   jugador: { primario: 0x6ef7e4, luz: 0x9fffe8, etiqueta: 'JUGADOR' },
 };
 
+// ---------- LOGROS ----------
+export interface LogroDef { id: string; nombre: string; desc: string }
+export const LOGROS: LogroDef[] = [
+  { id: 'primer_blood', nombre: 'Perro de guerra', desc: 'Caza a tu primer pirata' },
+  { id: 'cazador_vivo', nombre: 'Los vivos pagan más', desc: 'Cobra un contrato con el objetivo VIVO' },
+  { id: 'contrabandista', nombre: 'Alma de contrabandista', desc: 'Vende 50 unidades de contrabando' },
+  { id: 'millonario', nombre: 'Millonario del cinturón', desc: 'Acumula 100.000 créditos' },
+  { id: 'explorador', nombre: 'Cartógrafo', desc: 'Visita los 5 sectores' },
+  { id: 'flota', nombre: 'Armador', desc: 'Ten 3 naves en tu flota' },
+];
+
 // ---------- NOTICIAS ----------
 export const NOTICIAS_BASE = [
   'La Patrulla de Alfa recuerda: el contrabando de estimulantes sigue penalizado con 3 strikes.',

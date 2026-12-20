@@ -7,6 +7,7 @@ import { audio } from './audio';
 async function main() {
   const juego = new Game();
   ;(window as unknown as { __game: Game }).__game = juego;
+  ;(window as unknown as { __audio: typeof audio }).__audio = audio;
   await juego.init();
 
   // el contexto de audio necesita un gesto del usuario

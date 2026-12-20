@@ -10,7 +10,7 @@ import {
   defNaveActiva, bodegaMax, cargaTotal, naveActiva, suspendido, recompensaJugador, refrescarContratos,
 } from './state';
 import {
-  BALANCE, sectorDef, mercancia, formatear, COLORES_FACCION,
+  BALANCE, sectorDef, mercancia, formatear, COLORES_FACCION, LOGROS,
 } from './data';
 import { audio } from './audio';
 import { SistemaVFX, PolvoEspacial, LineasVelocidad } from './vfx';
@@ -19,7 +19,7 @@ import { SistemaProyectiles, Impactable } from './combat';
 import { Npc, GestorNpcs, BotinContenedor } from './npc';
 import { Player } from './player';
 import { construirSector, cargarCielo, Sector3D, Puerta } from './world';
-import { Hud, Radar, Marcadores, mostrarHud } from './hud';
+import { Hud, Radar, Marcadores, mostrarHud, formatearDist, ContratoHud } from './hud';
 import { Menus, AccionesEstacion } from './menus';
 import { rand, elegir, clamp } from './util';
 import { ARMAS } from './data';
@@ -60,9 +60,12 @@ export class Game {
   private texGlow!: THREE.Texture;
   private texturasVfx!: Record<string, THREE.Texture>;
   private resumenRuta = { ganado: 0, rep: 0, calor: 0 };
+  /** instantánea al despegar para calcular el resumen de ruta al atracar */
+  private rutaBase = { rep: 50, calor: 0 };
   private hintsPaso = 0;
   private limiteAviso = 0;
   private cazadoresActivos = false;
+  private vendidoContrabando = 0;
 
   private esSectorNegro(): boolean {
     return ESTACIONES_DEF.find(x => x.sector === this.estado?.sector)?.tipo === 'mercado_negro';
@@ -93,7 +96,9 @@ export class Game {
       this.cam.aspect = window.innerWidth / window.innerHeight;
       this.cam.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.marcadores.medirZonas();
     });
+    this.marcadores.medirZonas();
 
     // texturas VFX
     const cargaTex = (n: string) => new THREE.TextureLoader().load(`/assets/vfx/${n}`);
@@ -167,6 +172,8 @@ export class Game {
     this.volando = true;
     this.enEstacion = false;
     this.resumenRuta = { ganado: 0, rep: 0, calor: 0 };
+    this.rutaBase = { rep: e.reputacion, calor: e.calor };
+    this.marcadores.medirZonas();
     audio.reanudar();
     audio.musica(sectorDef(e.sector).sin_ley ? 'peligroso' : 'seguro');
     this.hintsPaso = nuevo ? 1 : 0;
@@ -226,6 +233,12 @@ export class Game {
     this.scene.add(this.sector.grupo);
 
     const e = this.estado!;
+    // logro explorador: registrar sectores visitados
+    if (!e.visitados) e.visitados = [];
+    if (!e.visitados.includes(id)) {
+      e.visitados.push(id);
+      if (e.visitados.length >= 5) this.revisarLogro('explorador');
+    }
     const piratasExtra = e.eventos.filter(ev => ev.tipo === 'redada' && ev.sector === id && e.tiempoJuegoMin < ev.hastaMin).length;
     await this.gestor.spawnInicial(id, this.sector.estacion, this.sector.puertas, piratasExtra * 2);
 
@@ -306,6 +319,7 @@ export class Game {
       }
       const multa = Math.max(50, Math.round(valor * 0.25));
       e.creditos = Math.max(0, e.creditos - multa);
+      this.resumenRuta.ganado -= multa;
       e.calor = Math.min(100, e.calor + BALANCE.calor.contrabando_escaneado);
       e.reputacion = Math.max(0, e.reputacion + BALANCE.reputacion.contrabando_confiscado);
       this.aplicarStrike();
@@ -353,6 +367,9 @@ export class Game {
     const estId = ESTACIONES_POR_SECTOR[sectorId];
     e.ultimaEstacion = estId;
     e.contramedidas = 2;
+    // resumen de ruta: rep y calor desde la última salida de estación
+    this.resumenRuta.rep = e.reputacion - this.rutaBase.rep;
+    this.resumenRuta.calor = e.calor - this.rutaBase.calor;
     guardar(e);
     this.mostrarMenuEstacion(estId);
   }
@@ -394,6 +411,9 @@ export class Game {
     audio.despegue();
     audio.motorOn();
     audio.musica(sectorDef(e.sector).sin_ley ? 'peligroso' : 'seguro');
+    // nueva instantánea para el resumen de la próxima ruta
+    this.resumenRuta = { ganado: 0, rep: 0, calor: 0 };
+    this.rutaBase = { rep: e.reputacion, calor: e.calor };
     // reposicionar cerca de la estación mirando afuera
     if (this.player && this.sector) {
       const angSalida = rand(0, Math.PI * 2);
@@ -430,6 +450,7 @@ export class Game {
       return;
     }
     e.creditos -= comprar * precio;
+    this.resumenRuta.ganado -= comprar * precio;
     e.carga[mercId] = (e.carga[mercId] ?? 0) + comprar;
     mercado.stocks[mercId] = Math.max(1, mercado.stocks[mercId] - comprar * (m.contrabando ? 0.5 : 1));
     audio.comercio();
@@ -449,6 +470,7 @@ export class Game {
       e.creditos += pago;
       e.stats.creditosGanados += pago;
       this.resumenRuta.ganado += pago;
+      this.revisarLogro('millonario', e.creditos);
       audio.comercio();
       this.hud.toast(`Botín vendido: +${formatear(pago)} cr (55 % del valor)`, 'dinero');
       guardar(e);
@@ -467,6 +489,12 @@ export class Game {
     e.stats.creditosGanados += total;
     this.resumenRuta.ganado += total;
     mercado.stocks[mercId] += vender * (m.contrabando ? 0.6 : 1);
+    // logro: contrabandista (vender 50 u de contrabando acumuladas)
+    if (m.contrabando) {
+      this.vendidoContrabando = (this.vendidoContrabando ?? 0) + vender;
+      if (this.vendidoContrabando >= 50) this.revisarLogro('contrabandista');
+    }
+    this.revisarLogro('millonario', e.creditos);
     // venta honrada → +rep con tope
     if (m.legal) {
       const ahora = e.tiempoJuegoMin;
@@ -485,6 +513,7 @@ export class Game {
     if (e.creditos < def.precio) return;
     e.creditos -= def.precio;
     e.flota.push({ id: naveId, casco: 0, mejoras: [] });
+    if (e.flota.length >= 3) this.revisarLogro('flota');
     audio.confirmar();
     this.hud.toast(`${def.nombre} añadida a tu flota. Cámbiate desde el astillero cuando quieras.`, 'dinero');
     guardar(e);
@@ -567,9 +596,11 @@ export class Game {
     const pago = vivo ? c.recompensaViva : c.recompensaMuerto;
     e.creditos += pago;
     e.stats.creditosGanados += pago;
+    this.resumenRuta.ganado += pago;
     e.reputacion = Math.min(100, e.reputacion + BALANCE.reputacion.contrato_cumplido);
     e.contratosCompletados++;
-    if (vivo) e.stats.contratosVivos++;
+    if (vivo) { e.stats.contratosVivos++; this.revisarLogro('cazador_vivo'); }
+    this.revisarLogro('millonario', e.creditos);
     c.estado = 'completado';
     e.remolcando = null;
     e.pruebaContrato = null;
@@ -833,6 +864,7 @@ export class Game {
     e.strikes = e.strikes.filter(s => e.tiempoJuegoMin - s.t < BALANCE.strikes.ventana_min);
     const multa = Math.max(BALANCE.strikes.multa_min, Math.round(e.creditos * BALANCE.strikes.multa_fraccion));
     e.creditos = Math.max(0, e.creditos - multa);
+    this.resumenRuta.ganado -= multa;
     this.hud.toast(`Strike ${e.strikes.length}/3. Multa −${formatear(multa)} cr`, 'error');
     if (e.strikes.length >= BALANCE.strikes.max) {
       e.suspensionLicenciaHasta = e.tiempoJuegoMin + BALANCE.strikes.suspension_min;
@@ -894,6 +926,7 @@ export class Game {
       this.hud.toast('¡Has destruido un carguero civil! Rep −15 · Calor +25', 'error');
     } else if (npc.faccion === 'piratas') {
       e.stats.piratasCazados++;
+      this.revisarLogro('primer_blood');
       if (npc.contratoId > 0) {
         // prueba para cobrar muerto
         const c = e.contratos.find(x => x.id === npc.contratoId);
@@ -1174,6 +1207,7 @@ export class Game {
       armaIon: p.tieneIones,
       motoresOff: p.motoresOff > 0,
       suspensionRestanteMin: suspendido(e) ? e.suspensionLicenciaHasta - e.tiempoJuegoMin : 0,
+      contrato: this.contratoHud(e),
     });
 
     // radar + marcadores
@@ -1354,7 +1388,7 @@ export class Game {
     facEl.className = `target-fac ${n.faccion}`;
     (document.getElementById('target-escudo') as HTMLElement)!.style.width = `${(n.escudo / n.escudoMax) * 100}%`;
     (document.getElementById('target-casco') as HTMLElement)!.style.width = `${(n.casco / n.def.casco) * 100}%`;
-    document.getElementById('target-dist')!.textContent = `${Math.round(n.pos.distanceTo(p.pos))} m`;
+    document.getElementById('target-dist')!.textContent = formatearDist(n.pos.distanceTo(p.pos));
   }
 
   private actualizarHints(e: Estado, p: Player, cercaEst: boolean, cercaPuerta: boolean) {
@@ -1379,6 +1413,37 @@ export class Game {
     const v = document.getElementById('vignette')!;
     v.style.opacity = '1';
     setTimeout(() => { v.style.opacity = '0'; }, 180);
+  }
+
+  /** Contrato destacado para el widget permanente del HUD. */
+  private contratoHud(e: Estado): ContratoHud | null {
+    // prioridad: contrato entregable (prueba recogida o objetivo remolcado)
+    const pendiente = e.contratos.find(c => c.estado === 'activo' && (e.remolcando === c.id || e.pruebaContrato === c.id));
+    if (pendiente) {
+      return { nombre: pendiente.nombre, detalle: `Nivel ${pendiente.nivel}`, accion: 'entregar', enSector: true };
+    }
+    const activo = e.contratos.find(c => c.estado === 'activo');
+    if (!activo) return null;
+    return {
+      nombre: activo.nombre,
+      detalle: `Nivel ${activo.nivel} · visto en ${sectorDef(activo.sectorVisto).nombre}`,
+      accion: 'buscar',
+      enSector: activo.sectorVisto === e.sector,
+    };
+  }
+
+  /** Logros: comprueba y notifica (una sola vez). Persisten en estado.logros. */
+  private revisarLogro(id: string, creditos?: number) {
+    const e = this.estado;
+    if (!e) return;
+    if (id === 'millonario' && (creditos ?? 0) < 100000) return;
+    if (!e.logros) e.logros = {};
+    if (e.logros[id]) return;
+    e.logros[id] = true;
+    const def = LOGROS.find(l => l.id === id);
+    this.hud.toast(`LOGRO DESBLOQUEADO — ${def?.nombre ?? id}`, 'reputacion');
+    audio.notificacion();
+    guardar(e);
   }
 
   private reponerTrafico(e: Estado, sectorId: string) {
