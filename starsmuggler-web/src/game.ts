@@ -587,7 +587,7 @@ export class Game {
       : undefined;
     if (!activo) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
-    el.textContent = '► ' + NOTICIA_EVENTO[activo.tipo];
+    el.textContent = '► ' + t('noticia_' + activo.tipo);
   }
 
   /* ================== ATRAQUE ================== */

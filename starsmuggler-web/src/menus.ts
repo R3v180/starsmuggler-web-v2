@@ -236,7 +236,7 @@ export class Menus {
     // ticker de noticias (eventos del sector primero)
     const eventosAqui = e.eventos
       .filter(ev => ev.sector === est.sector && e.tiempoJuegoMin < ev.hastaMin)
-      .map(ev => NOTICIA_EVENTO[ev.tipo] ?? '')
+      .map(ev => tt('noticia_' + ev.tipo) ?? '')
       .filter(Boolean);
     const noticias = [...eventosAqui, ...NOTICIAS_BASE];
     const ticker = document.createElement('div');
