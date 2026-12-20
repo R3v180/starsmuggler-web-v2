@@ -919,7 +919,7 @@ export class Game {
       (v) => { this.menus.sensibilidad = v; },
       (q) => { this.aplicarCalidad(q); this.hud.toast(t('toast_calidad').replace('%Q', q.toUpperCase())); },
       volver,
-      () => { this.hud.toast(t('toast_idioma')); },
+      () => { this.hud.toast(t('toast_idioma')); this.menuOpciones(volver); },
     );
   }
 

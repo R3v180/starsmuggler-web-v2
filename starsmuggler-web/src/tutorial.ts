@@ -18,19 +18,14 @@ export interface CtxTutorial {
   saltoHecho: boolean;        // ha saltado de sector
 }
 
-interface Paso {
-  texto: string;
-  superado(ctx: CtxTutorial): boolean;
-}
-
-const PASOS: Paso[] = [
-  { texto: t('tu1'), superado: c => c.vel > 25 },
-  { texto: t('tu2'), superado: c => c.boost },
-  { texto: t('tu3'), superado: c => c.disparos >= 3 },
-  { texto: t('tu4'), superado: c => c.objetivoFijado },
-  { texto: t('tu5'), superado: c => c.enEstacion },
-  { texto: t('tu6'), superado: c => c.comercio && c.despego && !c.enEstacion },
-  { texto: t('tu7'), superado: c => c.saltoHecho },
+const PASOS: { clave: string; superado(ctx: CtxTutorial): boolean }[] = [
+  { clave: 'tu1', superado: c => c.vel > 25 },
+  { clave: 'tu2', superado: c => c.boost },
+  { clave: 'tu3', superado: c => c.disparos >= 3 },
+  { clave: 'tu4', superado: c => c.objetivoFijado },
+  { clave: 'tu5', superado: c => c.enEstacion },
+  { clave: 'tu6', superado: c => c.comercio && c.despego && !c.enEstacion },
+  { clave: 'tu7', superado: c => c.saltoHecho },
 ];
 
 export class Tutorial {
@@ -67,7 +62,7 @@ export class Tutorial {
     if (!this.activo) return { html: null, pasoSuperado: superado };
     return {
       html: `<div class="tut-paso">${t('paso_de')} ${this.paso + 1}/${PASOS.length}</div>
-             <div class="tut-texto">${PASOS[this.paso].texto}</div>
+             <div class="tut-texto">${t(PASOS[this.paso].clave)}</div>
              <div class="tut-saltar">${t('tut_saltar')}</div>`,
       pasoSuperado: superado,
     };
