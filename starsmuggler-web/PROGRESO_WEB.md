@@ -169,3 +169,52 @@ forma fiable aquí, aunque están implementadas y compilan:
 
 ## Sin push
 Todos los commits están en local (ninguno subido a remoto), como se pidió.
+
+---
+
+## Verificación en navegador REAL (Devin, 2026-12-20) — GPU real, no headless
+
+El proyecto se sincronizó al workspace y se probó en Chrome/Edge real del usuario
+(Windows, GPU dedicada). Resultado: **0 errores de consola, 60 FPS estables en
+calidad ALTA** (bloom + sombras + resolución 2×).
+
+### Verificado en vivo ✔
+- Menú principal ES → arranque (3 roles) → pantalla de 4 huecos de guardado.
+- Vuelo con W, HUD completo ES (ESCUDO/CASCO/ENERGÍA/REP/CALOR/CRÉDITOS/STRIKES/
+  BODEGA), contrato activo, marcadores de estación y puertas con distancia.
+- ESC abre PAUSA (pointerlockchange funciona en navegador real).
+- OPCIONES: volúmenes, sensibilidad, calidad BAJO/MEDIO/ALTO, 8 idiomas.
+- **Cambio de idioma EN en caliente a mitad de partida**: HUD, tutorial,
+  opciones y toast "Language changed." pasan a EN al instante.
+- Estación: atraque (F), despegue, y las 5 pestañas en inglés — MARKET,
+  SHIPYARD, CONTRACTS, REPAIR, LICENSE — sin cadenas sin traducir.
+- Astillero muestra Fragata Corsaria (28.000 cr, HULL 210, REQUIERE LICENCIA)
+  y las mejoras nuevas Blindaje reactivo / Condensador.
+- Tablón de contratos (4 contratos, precios vivo/muerto ×1.6), licencia 500 cr.
+- Disparo de láser (proyectil creado), eventos de input sintéticos sin fallos.
+
+### Posible pendiente de i18n ⚠
+- El **ticker de noticias** de la estación y las alertas de eventos
+  (`noticia_*`) siguen en español con el idioma en EN. Si es intencionado
+  (textos de ambiente), ok; si no, pasar esas cadenas por `t()`.
+
+### Pendiente para Antigravity — pruebas RÁPIDAS sin partida larga
+El usuario haría la sesión larga, pero estas se pueden hacer en minutos:
+1. **Eventos de sector**: no hace falta esperar 20-30 min. En consola:
+   `__game.estado.creditos = 30000` (dinero para Fragata/licencia) y para forzar
+   un evento: `__game.estado.eventos.push({tipo:'tormenta_asteroides', sector:
+   __game.sector.id, hastaMin: __game.estado.tiempoJuegoMin + 5})` y luego
+   `__game.eventoTormenta()` / `eventoFlotaLujo()` / `eventoRedada()`
+   (métodos privados accesibles en runtime). También vale subir
+   `Math.random` a 1 temporalmente para forzar `quizasEventoSector`.
+2. **Fragata**: con créditos dados por consola, comprar licencia (500 cr) +
+   Fragata (28.000 cr) y verificar casco 210→262 con Blindaje reactivo y la
+   regeneración de energía del Condensador en una sesión corta.
+3. **Música por contexto**: `audio.estado()` expone el estado; basta entrar a
+   sectores legales/negros y forzar combate para oír los contextos
+   seguro/peligroso/combate (los temas `negro` están vacíos a propósito hasta
+   que se suelten archivos — ver AUDIO_ORIGEN.md).
+4. **Tutorial**: los 7 pasos ya avanzan con input sintético; la validación
+   completa con ratón real es la única parte que requiere al usuario.
+5. **Rendimiento**: ya verificado 60 FPS en ALTO; opcional monitorizar F1
+   durante los eventos forzados del punto 1 (tormenta = peor caso).
