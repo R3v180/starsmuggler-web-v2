@@ -563,7 +563,18 @@ export class Menus {
       <tr><td>F</td><td>Interactuar (atracar / saltar)</td></tr>
       <tr><td>M</td><td>Carta estelar</td></tr>
       <tr><td>N</td><td>Silenciar / activar música</td></tr>
-      <tr><td>ESC</td><td>Pausa (volúmenes también en pausa → OPCIONES)</td></tr>`;
+      <tr><td>ESC</td><td>Pausa (volúmenes también en pausa → OPCIONES)</tr>
+      <tr><td>F1</td><td>Panel de depuración (FPS, NPCs, partículas)</td></tr>
+      <tr><td colspan="2" style="padding-top:14px;color:var(--cian);font-family:var(--fuente-tit);letter-spacing:2px">MANDO (GAMEPAD OPCIONAL)</td></tr>
+      <tr><td>STICK IZQ.</td><td>Apuntar (como el ratón)</td></tr>
+      <tr><td>STICK DER.</td><td>Alabeo</td></tr>
+      <tr><td>RT / LT</td><td>Acelerar / frenar</td></tr>
+      <tr><td>LB / RB</td><td>Desplazamiento lateral</td></tr>
+      <tr><td>CRUCETA ↑↓</td><td>Subir / bajar</td></tr>
+      <tr><td>A</td><td>Boost</td></tr>
+      <tr><td>X / B</td><td>Láser / cañón de iones</td></tr>
+      <tr><td>Y</td><td>Interactuar (atracar / saltar)</td></tr>
+      <tr><td>START / BACK</td><td>Pausa / carta estelar</td></tr>`;
     p.appendChild(tabla);
     p.appendChild(this.boton('VOLVER', onCerrar, 'mini'));
   }

@@ -111,6 +111,8 @@ export class Player implements ImpactableLike {
 
   /* ---------- ACTUALIZAR ---------- */
   actualizar(dt: number, vfx: SistemaVFX, sinControl: boolean): void {
+    // gamepad (mismo esquema que ratón+teclado)
+    if (!sinControl) this.pollGamepad();
     // energía
     const boost = !sinControl && this.teclas.has('ShiftLeft') && this.energia > 1 && this.motoresOff <= 0;
     this.boostSostenido = boost;
@@ -122,7 +124,7 @@ export class Player implements ImpactableLike {
     const giro = THREE.MathUtils.degToRad(this.naveDef.giro_deg_s);
     const yawObjetivo = -this.ratonX * giro * 1.05;
     const pitchObjetivo = -this.ratonY * giro * 1.05;
-    const alabeo = ((this.teclas.has('KeyQ') ? 1 : 0) - (this.teclas.has('KeyE') ? 1 : 0)) * giro * 0.7 * k;
+    const alabeo = ((this.teclas.has('KeyQ') ? 1 : 0) - (this.teclas.has('KeyE') ? 1 : 0) - this.ejeAlabeo) * giro * 0.7 * k;
 
     const yawRate = lerp(0, yawObjetivo, 0.25) * k;
     const pitchRate = lerp(0, pitchObjetivo, 0.25) * k;
@@ -286,26 +288,123 @@ export class Player implements ImpactableLike {
   }
 
   /* ---------- CÁMARA ---------- */
+  /** obstáculos (asteroides + núcleo de estación) para que la cámara no los atraviese.
+   *  Los asigna el juego al cargar cada sector (son estáticos). */
+  obstaculosCamara: { pos: THREE.Vector3; radio: number }[] | null = null;
+
   actualizarCamara(cam: THREE.PerspectiveCamera, dt: number) {
-    const objetivoPos = this.pos.clone();
-    const atras = new THREE.Vector3(0, 0.34, 1).applyQuaternion(this.grupo.quaternion).multiplyScalar(11 + this.modelo.radio * 0.4);
-    const deseada = objetivoPos.clone().add(atras);
-    // la cámara con ligero retraso (suavizado)
-    const factor = 1 - Math.pow(0.0001, dt);
-    this.camObjetivo.lerp(deseada, factor * 0.65);
+    // distancia base + retroceso suave con la velocidad (sensación de acelerar)
+    const relVel = this.vel.length() / Math.max(1, this.velMaxEfectiva);
+    const distCam = 11 + this.modelo.radio * 0.4 + relVel * 3.2;
+    this._camAtras.set(0, 0.34, 1).applyQuaternion(this.grupo.quaternion).multiplyScalar(distCam);
+    this._camDeseada.copy(this.pos).add(this._camAtras);
+
+    // ANTI-CLIP: si el segmento nave→cámara atraviesa un asteroide o la estación,
+    // la cámara se queda justo antes del obstáculo (t·0,94)
+    if (this.obstaculosCamara) {
+      this._camSeg.copy(this._camDeseada).sub(this.pos);
+      const lenSeg = this._camSeg.length() || 1;
+      this._camSeg.multiplyScalar(1 / lenSeg);
+      let paramSeguro = 1;
+      for (const ob of this.obstaculosCamara) {
+        const r = ob.radio + 1.5;
+        this._camOc.copy(this.pos).sub(ob.pos);
+        const b = this._camOc.dot(this._camSeg);
+        const c = this._camOc.dot(this._camOc) - r * r;
+        if (c <= 0) continue; // la nave está dentro: la colisión del juego la saca
+        const disc = b * b - c;
+        if (disc <= 0) continue; // no atraviesa
+        const t = -b - Math.sqrt(disc); // primera intersección
+        if (t >= 0 && t < lenSeg) paramSeguro = Math.min(paramSeguro, (t / lenSeg) * 0.94);
+      }
+      if (paramSeguro < 1) {
+        this._camDeseada.copy(this.pos).addScaledVector(this._camSeg, paramSeguro * lenSeg);
+      }
+    }
+
+    // suavizado exponencial INDEPENDIENTE DEL FRAMERATE: 1 − exp(−k·dt)
+    const k = 9;
+    const a = 1 - Math.exp(-k * dt);
+    this.camObjetivo.lerp(this._camDeseada, a);
+
     // mirar un poco por delante de la nave
-    const mira = this.pos.clone().addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion), 40);
+    this._camMira.set(0, 0, -1).applyQuaternion(this.grupo.quaternion).multiplyScalar(40).add(this.pos);
     cam.position.copy(this.camObjetivo);
     if (this.shake > 0) {
-      cam.position.add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(this.shake));
+      this._camShake.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(this.shake);
+      cam.position.add(this._camShake);
       this.shake = Math.max(0, this.shake - dt * 2.4);
     }
-    cam.up.copy(new THREE.Vector3(0, 1, 0).applyQuaternion(this.grupo.quaternion));
-    cam.lookAt(mira);
+    cam.up.copy(this._camUp.set(0, 1, 0).applyQuaternion(this.grupo.quaternion));
+    cam.lookAt(this._camMira);
     const fovObj = this.boostSostenido ? this.fovBase + 9 : this.fovBase;
-    cam.fov = lerp(cam.fov, fovObj, dt * 4);
+    cam.fov += (fovObj - cam.fov) * (1 - Math.exp(-8 * dt));
     cam.updateProjectionMatrix();
   }
+  // temporales de cámara (sin asignaciones por fotograma)
+  private _camAtras = new THREE.Vector3();
+  private _camDeseada = new THREE.Vector3();
+  private _camSeg = new THREE.Vector3();
+  private _camOc = new THREE.Vector3();
+  private _camMira = new THREE.Vector3();
+  private _camUp = new THREE.Vector3();
+  private _camShake = new THREE.Vector3();
+
+  /* ---------- GAMEPAD (Gamepad API) ----------
+     Stick izq. apunta · stick der. alabea · RT acelera · LT frena · LB/RB lateral ·
+     A boost · X láser · B iones · Y interactuar · Start pausa · Back carta estelar */
+  private padAnterior: boolean[] = [];
+  private pollGamepad() {
+    const pads = navigator.getGamepads?.() ?? [];
+    const pad = pads.find(p => p && p.connected) || null;
+    if (!pad) { this.gamepadActivo = false; return; }
+    this.gamepadActivo = true;
+    const zona = (v: number) => (Math.abs(v) < 0.12 ? 0 : v); // zona muerta
+    // apuntado proporcional (el stick ES la posición del «ratón»)
+    const ejeX = zona(pad.axes[0] ?? 0);
+    const ejeY = zona(pad.axes[1] ?? 0);
+    if (ejeX) this.ratonX = clamp(ejeX, -1, 1);
+    if (ejeY) this.ratonY = clamp(ejeY, -1, 1);
+    if (!ejeX && !ejeY) {
+      // sin stick: el centro vuelve solo como con el ratón
+      this.ratonX *= 0.94; this.ratonY *= 0.94;
+    }
+    // alabeo con stick derecho (X)
+    this.ejeAlabeo = zona(pad.axes[2] ?? 0);
+    // botones como teclas
+    const bot = (i: number) => !!pad.buttons[i]?.pressed;
+    const ten = (b: boolean, code: string) => {
+      if (this.teclas.has(code) !== b) {
+        if (b) this.teclas.add(code);
+        else this.teclas.delete(code);
+      }
+    };
+    ten(bot(7), 'KeyW');            // RT acelerar
+    ten(bot(6), 'KeyS');            // LT frenar
+    ten(bot(5) && !bot(4), 'KeyD'); // RB derecha
+    ten(bot(4) && !bot(5), 'KeyA'); // LB izquierda
+    ten(bot(0), 'ShiftLeft');       // A boost
+    // disparo directo
+    this.disparando = this.disparando || bot(2);   // X láser
+    this.disparandoIon = this.disparandoIon || bot(1); // B iones
+    // botones de borde (una pulsación = un evento)
+    const edge = (i: number, code: string) => {
+      const ahora = bot(i);
+      if (ahora && !this.padAnterior[i]) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+      }
+      this.padAnterior[i] = ahora;
+    };
+    edge(3, 'KeyF');    // Y = interactuar (atracar/saltar)
+    edge(9, 'Escape'); // Start = pausa
+    edge(8, 'KeyM');    // Back = carta estelar
+    // vertical: cruceta
+    ten(bot(12), 'Space');          // d-pad arriba
+    ten(bot(13), 'ControlLeft');   // d-pad abajo
+  }
+  /** true si hay un mando conecto (el juego es jugable sin bloquear el puntero) */
+  gamepadActivo = false;
+  private ejeAlabeo = 0;
 }
 
 interface ImpactableLike {

@@ -49,6 +49,7 @@ export class Game {
   private volando = false;       // control activo
   private enEstacion = false;
   private pausado = false;
+  private cineSalto = false;     // FOV cinematográfico durante el salto
 
   // timers de mundo
   private acumMin = 0;           // acumulador de minutos de juego
@@ -201,6 +202,9 @@ export class Game {
       this.player.camObjetivo.copy(this.player.pos);
     }
     this.player.onMuerte = () => this.manejarMuerte();
+    this.player.obstaculosCamara = this.sector
+      ? [...this.sector.asteroides, { pos: this.sector.estacion.pos, radio: 85 }]
+      : null;
     this.player.dispararCallback = (origen, dir, vel, alcance, dano, esIon) => {
       this.proyectiles.disparar(origen, dir, 'jugador', dano, vel, alcance, 'jugador', esIon);
     };
@@ -259,6 +263,8 @@ export class Game {
 
     // reposicionar jugador
     if (this.player) {
+      // obstáculos para la cámara (estáticos por sector)
+      this.player.obstaculosCamara = [...this.sector.asteroides, { pos: this.sector.estacion.pos, radio: 85 }];
       if (posPuertaDestino) {
         const puerta = this.sector.puertas.find(p => p.destino === posPuertaDestino);
         if (puerta) {
@@ -340,12 +346,14 @@ export class Game {
     const destino = puerta.destino;
     const origen = e.sector;
     this.volando = false;
+    this.cineSalto = true;
     this.menus.salto(nombreSector(destino));
     audio.salto();
     e.sector = destino;
     await new Promise(r => setTimeout(r, 2400));
     await this.cargarSector(destino, origen);
     await new Promise(r => setTimeout(r, 2600));
+    this.cineSalto = false;
     this.volando = true;
     audio.musica(sectorDef(destino).sin_ley ? 'peligroso' : 'seguro');
     this.hud.toast(`Bienvenido a ${nombreSector(destino)}.`);
@@ -955,9 +963,30 @@ export class Game {
     if (this.volando) {
       this.actualizarVuelo(dt, e);
     }
-    // cámara siempre sigue (también en menús de estación)
+    // cámara: sigue la nave en vuelo, orbita la estación al atracar y
+    // hace zoom FOV en el salto
     if (this.player && !this.pausado) {
-      this.player.actualizarCamara(this.cam, dt);
+      if (this.enEstacion && this.sector) {
+        this.camaraEstacion(this.tGlobal, dt);
+      } else {
+        this.player.actualizarCamara(this.cam, dt);
+        if (this.cineSalto) {
+          // estiramiento del FOV durante el salto hiperespacial
+          this.cam.fov += (this.player.fovBase + 26 - this.cam.fov) * (1 - Math.exp(-6 * dt));
+          this.cam.updateProjectionMatrix();
+        }
+      }
+    }
+
+    // aviso «clic para controlar la nave» si el puntero no está bloqueado
+    // (y no hay mando conecto, que no necesita ratón)
+    {
+      const mostrar = this.volando && !this.enEstacion && !this.pausado
+        && !document.pointerLockElement && !this.player?.gamepadActivo;
+      if (mostrar !== this._lockAviso) {
+        this._lockAviso = mostrar;
+        document.getElementById('prompt-lock')!.classList.toggle('hidden', !mostrar);
+      }
     }
     this.vfx.actualizar(dt);
     this.polvo.actualizar(this.cam.position);
@@ -975,6 +1004,21 @@ export class Game {
 
     // render
     this.renderer.render(this.scene, this.cam);
+  }
+
+  /** Cámara cinematográfica: orbita despacio la estación mientras se está atracado. */
+  private _cinePos = new THREE.Vector3();
+  private _lockAviso = false;
+  private camaraEstacion(t: number, dt: number) {
+    const est = this.sector!.estacion;
+    const a = t * 0.11;
+    this._cinePos.set(est.pos.x + Math.cos(a) * 235, est.pos.y + 70, est.pos.z + Math.sin(a) * 235);
+    const k = 1 - Math.exp(-2.2 * dt);
+    this.cam.position.lerp(this._cinePos, k);
+    this.cam.up.set(0, 1, 0);
+    this.cam.lookAt(est.pos);
+    this.cam.fov += (60 - this.cam.fov) * (1 - Math.exp(-3 * dt));
+    this.cam.updateProjectionMatrix();
   }
 
   private actualizarVuelo(dt: number, e: Estado) {
