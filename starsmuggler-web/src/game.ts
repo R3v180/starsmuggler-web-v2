@@ -840,14 +840,24 @@ export class Game {
         e.reputacion = Math.max(0, e.reputacion + BALANCE.reputacion.atacar_civil);
         e.calor = Math.min(100, e.calor + BALANCE.calor.atacar_civil);
       }
+      // REACCIÓN EN CADENA: los demás cargueros cercanos huyen
+      for (const otro of this.gestor.npcs) {
+        if (otro !== npc && !otro.muerto && otro.faccion === 'comerciantes' && otro.estado === 'ruta'
+          && otro.pos.distanceTo(npc.pos) < 700) {
+          otro.estado = 'huir';
+        }
+      }
     } else if (npc.faccion === 'policia') {
       e.reputacion = Math.max(0, e.reputacion + BALANCE.reputacion.disparar_patrulla);
       e.calor = Math.min(100, e.calor + BALANCE.calor.disparar_patrulla);
     }
     // respuesta de patrulla en sectores patrullados
+    // (si atacas a un civil cerca de la estación, la patrulla llega ANTES)
     const def = sectorDef(e.sector);
     if (def.patrullas > 0 && this.timerPatrulla < 0 && npc.faccion !== 'policia') {
-      this.timerPatrulla = def.tiempo_respuesta_patrulla_s;
+      this.timerPatrulla = npc.faccion === 'comerciantes'
+        ? Math.max(12, def.tiempo_respuesta_patrulla_s * 0.5)  // civil atacado: la mitad del tiempo
+        : def.tiempo_respuesta_patrulla_s;
       this.hud.alerta('PATRULLA ALERTADA', 'rojo', 3);
       audio.alarma();
     }
@@ -1015,7 +1025,7 @@ export class Game {
         this.destruirNpc(n, n.ultimoGolpeador === 'jugador');
         continue;
       }
-      n.actualizar(dt, this.tGlobal, infoJugador, p, this.gestor.npcs, this.gestor.botin, sector.puertas, sector.estacion, this.proyectiles, this.vfx);
+      n.actualizar(dt, this.tGlobal, infoJugador, p, this.gestor.npcs, this.gestor.botin, sector.puertas, sector.estacion, this.proyectiles, this.vfx, sector.asteroides);
       // NPC recogió carga soltada
       if (n.recogerSoltada) {
         this.gestor.recogerBotin(n.recogerSoltada);

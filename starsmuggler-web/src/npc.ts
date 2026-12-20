@@ -101,6 +101,7 @@ export class Npc implements Impactable {
     npcs: Npc[], botin: BotinContenedor[],
     puertas: Puerta[], estacion: Estacion3D,
     proyectiles: SistemaProyectiles, vfx: SistemaVFX,
+    asteroides: { pos: THREE.Vector3; radio: number }[] = [],
   ) {
     if (this.muerto) return;
     this.cdRepos += dt;
@@ -199,6 +200,11 @@ export class Npc implements Impactable {
       case 'huir': {
         const puerta = this.puertaMasCercana(puertas);
         destino = puerta ? puerta.pos : this.waypoint;
+        // carguero en huida: zigzag evasivo
+        if (this.faccion === 'comerciantes') {
+          const perp = new THREE.Vector3(-this.vel.z, 0, this.vel.x).normalize();
+          destino = destino.clone().addScaledVector(perp, Math.sin(t * 1.4 + this.oscilacion) * 90);
+        }
         velDeseada = this.def.vel_max * 1.2;
         break;
       }
@@ -212,29 +218,100 @@ export class Npc implements Impactable {
         const objPos = this.objetivoJugador ? jugador.pos : (this.objetivoNpc ? this.objetivoNpc.pos : this.waypoint);
         const dir = objPos.clone().sub(this.pos);
         const dist = dir.length();
-        const orbita = new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(Math.sin(t * 0.55 + this.oscilacion) * 140);
-        const acercar = dist > 260
-          ? dir.clone().setLength(dist - 220)
-          : dist < 140 ? dir.clone().setLength(-(140 - dist)) : new THREE.Vector3();
-        destino = this.pos.clone().add(acercar).add(orbita);
+        // VARIEDAD por facción:
+        //  · piratas: flanquean — pasan por delante del objetivo de forma impredecible
+        //  · cargueros armados/cazadores: órbita clásica
+        //  · policía: se acerca directo y contundente
+        if (pirata) {
+          // el eje de flanqueo alterna cada ~6 s con semilla propia → impredecible
+          const fase = Math.sin(t * 0.35 + this.oscilacion);
+          const lado = Math.sign(Math.sin(t * 0.55 + this.oscilacion * 3)) || 1;
+          const perp = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+          const frontal = dir.clone().setLength(Math.max(0, dist - 120));
+          destino = this.pos.clone().add(frontal).addScaledVector(perp, lado * 90 * Math.abs(fase));
+        } else {
+          const orbita = new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(Math.sin(t * 0.55 + this.oscilacion) * 140);
+          const acercar = dist > 260
+            ? dir.clone().setLength(dist - 220)
+            : dist < 140 ? dir.clone().setLength(-(140 - dist)) : new THREE.Vector3();
+          destino = this.pos.clone().add(acercar).add(orbita);
+        }
         this.dispararSiToca(dt, objPos, dist, jugador, jugadorImpactable, proyectiles, vfx);
         break;
       }
-      case 'interceptar': destino = jugador.pos; break;
+      case 'interceptar': {
+        destino = jugador.pos;
+        // HAZ DE ESCANEO visible: línea del morro de la patrulla al jugador
+        if (this.escaneoProgreso >= 0 && !jugador.muerto) {
+          if (!this.meshHaz) {
+            const mat = new THREE.LineBasicMaterial({
+              color: 0x6fb4ff, transparent: true, opacity: 0.4,
+              blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+            this.meshHaz = new THREE.Line(geo, mat);
+            this.meshHaz.frustumCulled = false;
+            this.grupo.parent ? this.grupo.parent.add(this.meshHaz) : vfx.scene.add(this.meshHaz);
+          }
+          const arr = this.meshHaz.geometry.attributes.position.array as Float32Array;
+          const origen = this.pos.clone().addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion), this.radio);
+          arr[0] = origen.x; arr[1] = origen.y; arr[2] = origen.z;
+          arr[3] = jugador.pos.x; arr[4] = jugador.pos.y; arr[5] = jugador.pos.z;
+          this.meshHaz.geometry.attributes.position.needsUpdate = true;
+          (this.meshHaz.material as THREE.LineBasicMaterial).opacity = 0.25 + Math.abs(Math.sin(t * 6)) * 0.35;
+          this.meshHaz.visible = true;
+        }
+        break;
+      }
       default: destino = this.waypoint;
     }
+    // ocultar el haz si no está escaneando
+    if (this.meshHaz && this.escaneoProgreso < 0) this.meshHaz.visible = false;
 
     if (this.motoresOff > 0) {
       this.vel.multiplyScalar(1 - dt * 0.5);
     } else {
-      const dir = destino.clone().sub(this.pos).normalize();
+      // EVITACIÓN DE OBSTÁCULOS: repulsión simple de asteroides y la estación
+      // (empuje perpendicular cuando el destino cruza el obstáculo)
+      const dirBase = destino.clone().sub(this.pos).normalize();
+      for (const a of asteroides) {
+        const rel = this._v1.copy(a.pos).sub(this.pos);
+        const d = rel.length();
+        if (d < a.radio + 150) {
+          const fuerza = (a.radio + 150 - d) / 150;      // 0..1
+          this._v1.set(-rel.z, 0, rel.x).normalize();     // perpendicular en el plano
+          dirBase.addScaledVector(this._v1, fuerza * 2.4);
+        }
+      }
+      // núcleo de la estación: repulsión más amplia
+      {
+        const rel = this._v2.copy(estacion.pos).sub(this.pos);
+        const d = rel.length();
+        if (d < 260) {
+          const fuerza = (260 - d) / 160;
+          this._v2.set(-rel.z, 0, rel.x).normalize();
+          dirBase.addScaledVector(this._v2, fuerza * 3);
+        }
+      }
+      // SEPARACIÓN entre NPCs de la misma facción (evita apelotonamiento)
+      for (const otro of npcs) {
+        if (otro === this || otro.muerto || otro.faccion !== this.faccion) continue;
+        const d = otro.pos.distanceTo(this.pos);
+        if (d < 70 && d > 0.01) {
+          this._v1.copy(this.pos).sub(otro.pos).setLength((70 - d) / 70);
+          dirBase.addScaledVector(this._v1, 1.6);
+        }
+      }
+      dirBase.normalize();
       const acel = this.def.vel_max / 2.2;
-      this.vel.addScaledVector(dir, acel * dt);
+      this.vel.addScaledVector(dirBase, acel * dt);
       const sp = this.vel.length();
       if (sp > velDeseada) this.vel.multiplyScalar(velDeseada / sp);
       if (sp > 2) {
-        const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), this.vel, this.grupo.up);
-        this.grupo.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(m), Math.min(1, dt * 3));
+        this._m.lookAt(new THREE.Vector3(), this.vel, this.grupo.up);
+        this._q.setFromRotationMatrix(this._m);
+        this.grupo.quaternion.slerp(this._q, Math.min(1, dt * 3));
       }
     }
     this.pos.addScaledVector(this.vel, dt);
@@ -289,6 +366,13 @@ export class Npc implements Impactable {
   recogerSoltada: BotinContenedor | null = null;
   /** burbuja de escudo (solo visible al recibir impacto) */
   meshEscudo: THREE.Mesh | null = null;
+  /** haz de escaneo de la patrulla (visible durante interceptar) */
+  meshHaz: THREE.Line | null = null;
+  // temporales reutilizados (evitan asignaciones por fotograma)
+  private _v1 = new THREE.Vector3();
+  private _v2 = new THREE.Vector3();
+  private _m = new THREE.Matrix4();
+  private _q = new THREE.Quaternion();
 
   private puertaMasCercana(puertas: Puerta[]): Puerta | null {
     let mejor: Puerta | null = null, d = Infinity;
