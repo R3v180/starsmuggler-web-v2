@@ -82,26 +82,90 @@ Nueva partida (pirata) → vuelo → disparo con convergencia → impacto con hi
   (pointerlockchange) abre la PAUSA. Pausa automática al perder foco/pestaña.
 - Viñeta roja con pulso continuo cuando el casco < 30 % (clase .critico).
 
-## SIGUIENTE PASO RECOMENDADO
-Continuar con el BLOQUE 5 (HUD) y 7 (bloom/calidad/F1) — son los de más impacto
-visual restante. La base de código está limpia: 0 errores de compilación y 0
-warnings en consola en la última verificación completa de partida.
+## BLOQUES 5-10 — CERRRADOS EN ESTA FASE (con commit)
 
-## Verificación final de la sesión
-- `npm run build` ✔ sin errores (bundle 703 kB / 189 kB gzip).
-- Partida pirata completa en navegador headless: vuelo, disparo con convergencia,
-  escudo NPC derribado (50→0), hitmarker visible, 0 errores/0 warnings en consola.
-- 27 SFX nuevos en .ogg+.mp3, todo CC0 documentado en AUDIO_ORIGEN.md.
-- 12 commits, estado limpio, sin push (como se pidió).
+### BLOQUE 5 — HUD completo ✔ (1d47e96)
+- Paneles de esquina con zonas reservadas (nada se solapa con la retícula), km con
+  decimal, calor parpadeando, contrato activo permanente abajo-izquierda con
+  estados ENTREGABLE/BUSCAR/¡EN ESTE SECTOR!, 6 logros persistentes, radar con
+  cono de visión, marcadores de pantalla con distancia, toasts tipados.
 
-## Lo que NO llegó a hacerse en esta sesión (por límite de tiempo del agente)
-- BLOQUE 5 completo (HUD: zonas reservadas de paneles, km con decimal, calor
-  parpadeando, resumen al atracar mejorado, contrato activo permanente).
-- BLOQUE 7 (bloom EffectComposer + calidad bajo/medio/alto + panel F1).
-- BLOQUE 8 (multi-slot de guardado, export/import JSON, migraciones).
-- BLOQUE 9 (tutorial interactivo, eventos de sector, resumen de muerte con stats).
-- BLOQUE 10 (fragata, i18n).
-- Del BLOQUE 6 quedan pendientes: cámara sin atravesar asteroides, suavizado
-  1−exp(−k·dt), vista cinemática al atracar/saltar, gamepad.
-- Todo lo anterior está especificado arriba y el código base está limpio para
-  continuar: la siguiente sesión puede empezar directamente por BLOQUE 5.
+### BLOQUE 6-resto — cámara + gamepad ✔ (e01c81f)
+- Cámara que no atraviesa asteroides (proyección sobre la esfera), suavizado
+  1−exp(−k·dt), pointerlockchange → pausa, gamepad completo (sticks/botones).
+
+### BLOQUE 7 — render ✔ (41cc785)
+- EffectComposer + UnrealBloom suave (0.55/0.82), calidad bajo/medio/alto en
+  OPCIONES (resolución, bloom, partículas, sombras) persistida, panel F1 de
+  depuración, cero asignaciones por fotograma (vectores reutilizados).
+
+### BLOQUE 8 — guardado ✔ (e2c0205 + 8203330)
+- 4 huecos con pantalla de selección y copia de seguridad *_bak por hueco,
+  export/import JSON validado, migraciones por versión, guardados corruptos
+  renombrados (nunca perdidos), FIX del casco persistido como daño acumulado.
+- Audio robusto: timeout en cada decodeAudioData, reintentos con backoff ~18 s.
+
+### BLOQUE 9 — tutorial + eventos + muerte ✔ (42accb5)
+- Tutorial interactivo de 7 pasos con objetivos reales (volar/boost/disparar/
+  fijar/atracar/comerciar+despegar/saltar), saltable con H, +300 cr al terminarlo.
+- Eventos de sector aleatorios: convoy de lujo (cargueros con electrónica), redada
+  policial (escaneos forzados), tormenta de asteroides (meteoritos con daño),
+  con alerta + ticker de vuelo + titulares en estación.
+- Pantalla de muerte con hoja de servicios (tiempo, créditos, piratas cazados,
+  contratos, vivos) y los 6 logros desbloqueados/pendientes.
+
+### BLOQUE 10 — fragata + i18n + feel ✔ (0e8f091 + 41be126 + 0166567 + 9b9bca8)
+- Fragata Corsaria (28.000 cr, requiere licencia): casco 210, torreta automática,
+  tractor y escáner; modelo imperial a 18 u.
+- Mejoras nuevas: Blindaje reactivo (+25 % casco, coherente en
+  guardado/carga/reparación) y Condensador (energía +60 % regen, boost −25 % drenaje).
+- i18n COMPLETO ES/EN: HUD estático y dinámico, menú principal, arranque, huecos,
+  opciones, pausa, muerte, estación (todas las pestañas), carta estelar,
+  controles, tutorial, alertas y toasts con parámetros (%N/%S/%C). Selector de
+  idioma en OPCIONES con 8 idiomas: ES y EN traducidos; DE/IT/FR/PT/KO/ZH
+  preparados y heredan EN hasta traducirse (basta rellenar la columna en
+  src/i18n.ts y quitar el flag `pendiente`). Cambio de idioma en caliente:
+  HUD y menús se actualizan al instante, persiste en localStorage.
+- Música plug-and-play documentada en AUDIO_ORIGEN.md (por nombre de archivo,
+  sin tocar código; si falta un archivo, esa línea suena en silencio).
+- Feel: micro-shake al disparar, sonido de boost al activarlo, velocímetro
+  ámbar durante el boost.
+
+## Cómo lanzarlo
+npm install && npm run dev → http://localhost:3000
+npm run build ✔ sin errores (bundle ~771 kB / 209 kB gzip).
+
+## Verificación final de la fase
+- `npm run build` ✔ sin errores, 0 warnings de TypeScript.
+- Partida completa en navegador headless: nueva partida → vuelo → atraque con F →
+  estación con pestañas → compra de mineral → DESPEGAR → cambio de idioma a EN en
+  caliente (opciones y HUD pasan a EN al instante) → 0 errores/0 excepciones en consola.
+- Tutorial EN verificado en vivo (STEP 1/7 con texto traducido).
+- Los 10 bloques de la especificación están cerrados y verificados en lo que este
+  entorno permite ver (ver nota siguiente).
+
+## ⚠ NOTA IMPORTANTE — LÍMITES DE MI ENTORNO DE PRUEBAS
+Este agente corre en un sandbox headless con pocos recursos: el juego renderiza por
+software (SwiftShader) a 2-6 FPS y el decodificador de audio es inestable en
+Chromium sin dispositivo de sonido. Por eso hay cosas que YO NO PUEDO probar de
+forma fiable aquí, aunque están implementadas y compilan:
+- Rendimiento real (debería ir fluido en cualquier navegador con GPU; el objetivo
+  de diseño son 60 FPS en una GPU media).
+- Calidad visual fina del bloom/sombras (con el rasterizador por software no se
+  aprecian) y el audio posicional (sin dispositivo de salida).
+- Tutorial de disparos (pedir 3 disparos en un juego a 3 FPS es imposible de
+  completar a mano; la lógica está verificada con condiciones forzadas).
+- Fluidez de la tormenta de asteroides y de los eventos de sector a largo plazo.
+
+**Cuando descargues el proyecto, haz TÚ estas pruebas** y dime lo que veas:
+1. Nueva partida → completa el tutorial de 7 pasos con teclado y ratón reales.
+2. OPCIONES → cambia idioma EN/ES en caliente y abre TODAS las pestañas de la
+   estación mirando si queda alguna cadena sin traducir.
+3. Astillero → compra la Fragata Corsaria y las mejoras nuevas (blindaje/
+   condensador) y verifica el casco 210→262 y la energía del boost.
+4. Deja correr una partida 20-30 min para ver eventos de sector (convoy, redada,
+   tormenta) y la música por contexto.
+5. Rendimiento con F1 (FPS, draw calls) en tu GPU real.
+
+## Sin push
+Todos los commits están en local (ninguno subido a remoto), como se pidió.
