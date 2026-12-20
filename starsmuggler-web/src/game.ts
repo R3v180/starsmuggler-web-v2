@@ -27,6 +27,7 @@ import { construirSector, cargarCielo, Sector3D, Puerta } from './world';
 import { Hud, Radar, Marcadores, mostrarHud, formatearDist, ContratoHud } from './hud';
 import { Menus, AccionesEstacion } from './menus';
 import { Tutorial } from './tutorial';
+import { t, aplicarIdiomaHud, cargarIdioma } from './i18n';
 import { rand, elegir, clamp } from './util';
 import { ARMAS, NOTICIA_EVENTO } from './data';
 import { NivelCalidad, PARAMS_CALIDAD, cargarCalidad, guardarCalidad, pixelRatioEfectivo, fijarSombrasActivas } from './calidad';
@@ -117,6 +118,8 @@ export class Game {
   /* ================== INIT ================== */
   async init() {
     this.canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+    cargarIdioma();
+    aplicarIdiomaHud();
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -239,7 +242,7 @@ export class Game {
       onElegir: (slot) => {
         if (modo === 'cargar') {
           const e = cargarSlot(slot);
-          if (!e) { this.hud.toast('Ese hueco está vacío o ilegible.', 'error'); return; }
+          if (!e) { this.hud.toast(t('msj_hueco_vacio'), 'error'); return; }
           this.slotActivo = slot;
           this.estado = e;
           void this.prepararVuelo(false);
@@ -248,10 +251,10 @@ export class Game {
         }
       },
       onVolver: () => this.menuPrincipal(),
-      onBorrar: (slot) => { borrarSlot(slot); this.hud.toast(`Hueco ${slot + 1} borrado.`); },
+      onBorrar: (slot) => { borrarSlot(slot); this.hud.toast(t('msj_hueco_borrado').replace('%N', String(slot + 1))); },
       onExportar: (slot) => {
         const json = exportarSlot(slot);
-        if (!json) { this.hud.toast('Nada que exportar en ese hueco.', 'error'); return; }
+        if (!json) { this.hud.toast(t('msj_nada_exportar'), 'error'); return; }
         const blob = new Blob([json], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -259,11 +262,11 @@ export class Game {
         a.download = `starsmuggler_hueco${slot + 1}.json`;
         a.click();
         URL.revokeObjectURL(url);
-        this.hud.toast('Partida exportada como archivo JSON.');
+        this.hud.toast(t('msj_exportada'));
       },
       onImportar: (slot, texto) => {
         const e = importarSlot(slot, texto);
-        if (e) { this.hud.toast(`Partida importada al hueco ${slot + 1}.`); return true; }
+        if (e) { this.hud.toast(t('msj_importada').replace('%N', String(slot + 1))); return true; }
         return false;
       },
     });
@@ -283,7 +286,7 @@ export class Game {
     this.tutorial.onTerminado = () => {
       const e = this.estado!;
       e.creditos += 300;
-      this.hud.toast('TUTORIAL COMPLETADO — beca de vuelo: +300 cr', 'dinero');
+      this.hud.toast(t('tut_completado'), 'dinero');
       audio.notificacion();
       this.guardarJuego();
     };
@@ -326,7 +329,7 @@ export class Game {
     this.hintsPaso = nuevo ? 1 : 0;
     this.hud.prompt(false);
     if (nuevo) {
-      this.hud.toast('Bienvenido al cinturón. Vuela hasta la puerta marcada o atraca en la estación con F.');
+      this.hud.toast(t('bienvenida_cinturon'));
     }
   }
 
@@ -462,7 +465,7 @@ export class Game {
     if (!patrulla) return;
     patrulla.estado = 'interceptar';
     patrulla.escaneoProgreso = 0;
-    this.hud.alerta('PATRULLA SOLICITA INSPECCIÓN', 'cian', 3);
+    this.hud.alerta(t('al_patrulla'), 'cian', 3);
     this.hud.escaneo(true, 0);
     audio.alarma();
   }
@@ -485,11 +488,11 @@ export class Game {
       e.calor = Math.min(100, e.calor + BALANCE.calor.contrabando_escaneado);
       e.reputacion = Math.max(0, e.reputacion + BALANCE.reputacion.contrabando_confiscado);
       this.aplicarStrike();
-      this.hud.alerta('¡CONTRABANDO CONFISCADO!', 'rojo', 4);
-      this.hud.toast(`Confiscadas ${unidades} u ilegales. Multa −${formatear(multa)} cr · Calor +20 · Strike`, 'error');
+      this.hud.alerta(t('al_confiscado'), 'rojo', 4);
+      this.hud.toast(t('msj_confiscado').replace('%U', String(unidades)).replace('%M', formatear(multa)), 'error');
       audio.error();
     } else {
-      this.hud.toast('Inspección superada. Papeles en regla.');
+      this.hud.toast(t('msj_inspeccion_ok'));
       audio.confirmar();
     }
     this.guardarJuego();
@@ -514,7 +517,7 @@ export class Game {
     this.saltoHecho = true;
     this.refrescarTickerVuelo();
     audio.musica(sectorDef(destino).sin_ley ? 'peligroso' : 'seguro');
-    this.hud.toast(`Bienvenido a ${nombreSector(destino)}.`);
+    this.hud.toast(t('msj_bienvenido_sector').replace('%S', nombreSector(destino)));
   }
 
   /* ================== EVENTOS DE SECTOR ==================
@@ -535,14 +538,14 @@ export class Game {
       case 'redada': void this.eventoRedada(); break;
       case 'tormenta_asteroides': this.eventoTormenta(); break;
     }
-    this.hud.toast('NOTICIA · ' + NOTICIA_EVENTO[tipo]);
+    this.hud.toast(t('noticia') + ' · ' + t('noticia_' + tipo));
     audio.notificacion();
     this.guardarJuego();
   }
 
   /** Convoy de lujo: 3 cargueros pesados repletos de electrónica cruzando el sector. */
   private async eventoFlotaLujo() {
-    this.hud.alerta('CONVOY DE LUJO DETECTADO', 'cian', 4);
+    this.hud.alerta(t('al_convoy'), 'cian', 4);
     if (!this.sector) return;
     for (let i = 0; i < 3; i++) {
       await this.gestor.spawnCarguero(this.sector.estacion, this.sector.puertas);
@@ -557,7 +560,7 @@ export class Game {
 
   /** Redada policial: patrullas extra que ESCANEAN al jugador a la fuerza. */
   private async eventoRedada() {
-    this.hud.alerta('REDADA POLICIAL EN EL SECTOR', 'cian', 4);
+    this.hud.alerta(t('al_redada'), 'cian', 4);
     audio.alarma();
     if (!this.sector) return;
     for (let i = 0; i < 2; i++) {
@@ -569,7 +572,7 @@ export class Game {
 
   /** Tormenta de asteroides: meteoritos ocasionales (efecto por fotograma en actualizarVuelo). */
   private eventoTormenta() {
-    this.hud.alerta('TORMENTA DE ASTEROIDES', 'rojo', 4);
+    this.hud.alerta(t('al_tormenta'), 'rojo', 4);
     audio.alarma();
     this.timerMeteorito = rand(2, 4);
   }
@@ -627,7 +630,7 @@ export class Game {
         if (e.creditos >= BALANCE.licencia_caza_precio) {
           e.creditos -= BALANCE.licencia_caza_precio;
           e.licenciaCaza = true;
-          this.hud.toast('Licencia de caza tramitada.');
+          this.hud.toast(t('msj_licencia_ok'));
           audio.confirmar();
           this.guardarJuego();
           this.mostrarMenuEstacion(estId);
@@ -676,14 +679,14 @@ export class Game {
       ? Math.max(0, Math.round(bodegaMax(e) * MUNDO_CONTRABANDO_FRACCION) - totalContrabando(e))
       : cant;
     if (m.contrabando && !naveActiva(e).mejoras.includes('compartimento_oculto')) {
-      this.hud.toast('Necesitas un COMPARTIMENTO OCULTO para llevar contrabando.', 'error');
+      this.hud.toast(t('msj_compartimento'), 'error');
       audio.error();
       return;
     }
     const comprar = Math.min(cant, maxEspacio, Math.floor(e.creditos / precio), m.contrabando ? maxContras : cant);
     if (comprar <= 0) {
       audio.error();
-      this.hud.toast(maxEspacio <= 0 ? 'Bodega llena.' : e.creditos < precio ? 'Créditos insuficientes.' : 'Límite de contrabando (50 % de bodega).', 'error');
+      this.hud.toast(maxEspacio <= 0 ? t('msj_bodega_llena') : e.creditos < precio ? t('creditos_insuficientes') : t('msj_limite_contrabando'), 'error');
       return;
     }
     e.creditos -= comprar * precio;
@@ -711,7 +714,7 @@ export class Game {
       this.comercioHecho = true;
       this.revisarLogro('millonario', e.creditos);
       audio.comercio();
-      this.hud.toast(`Botín vendido: +${formatear(pago)} cr (55 % del valor)`, 'dinero');
+      this.hud.toast(t('msj_botin_vendido').replace('%C', formatear(pago)), 'dinero');
       this.guardarJuego();
       this.mostrarMenuEstacion(estId);
       return;
@@ -742,7 +745,7 @@ export class Game {
       e.reputacion = Math.min(100, e.reputacion + BALANCE.reputacion.venta_honrada);
     }
     audio.comercio();
-    this.hud.toast(`Vendidas ${vender} u de ${m.nombre}: +${formatear(total)} cr`, 'dinero');
+    this.hud.toast(t('msj_vendidas').replace('%U', String(vender)).replace('%M', m.nombre).replace('%C', formatear(total)), 'dinero');
     this.guardarJuego();
     this.mostrarMenuEstacion(estId);
   }
@@ -755,7 +758,7 @@ export class Game {
     e.flota.push({ id: naveId, casco: 0, mejoras: [] });
     if (e.flota.length >= 3) this.revisarLogro('flota');
     audio.confirmar();
-    this.hud.toast(`${def.nombre} añadida a tu flota. Cámbiate desde el astillero cuando quieras.`, 'dinero');
+    this.hud.toast(t('msj_nueva_nave').replace('%N', def.nombre), 'dinero');
     this.guardarJuego();
     this.mostrarMenuEstacion(e.ultimaEstacion);
   }
@@ -767,14 +770,14 @@ export class Game {
     const espacio = nuevaDef.bodega * (e.flota[i].mejoras.includes('bodega_extra') ? 1.25 : 1);
     const actual = cargaTotal(e);
     if (actual > espacio) {
-      this.hud.toast('Vacía la bodega antes de cambiar de nave (no cabe todo).', 'error');
+      this.hud.toast(t('msj_bodega_cambio'), 'error');
       audio.error();
       return;
     }
     e.naveActiva = i;
     this.guardarJuego();
     audio.confirmar();
-    this.hud.toast(`Ahora pilotas el ${nuevaDef.nombre}.`);
+    this.hud.toast(t('msj_pilotas').replace('%N', nuevaDef.nombre));
     // regenerar modelo de jugador (atracado: sin riesgo)
     if (this.player) {
       this.scene.remove(this.player.grupo);
@@ -792,7 +795,7 @@ export class Game {
     e.creditos -= mj.precio;
     nave.mejoras.push(mj.id);
     audio.confirmar();
-    this.hud.toast(`${mj.nombre} instalado.`, 'dinero');
+    this.hud.toast(t('msj_mejora_ok').replace('%N', mj.nombre), 'dinero');
     this.guardarJuego();
     this.mostrarMenuEstacion(e.ultimaEstacion);
   }
@@ -808,7 +811,7 @@ export class Game {
     nave.casco = 0;
     if (this.player) { this.player.casco = this.player.cascoMax; }
     audio.confirmar();
-    this.hud.toast('Casco reparado al 100 %.', 'dinero');
+    this.hud.toast(t('msj_reparado'), 'dinero');
     this.guardarJuego();
     this.mostrarMenuEstacion(e.ultimaEstacion);
   }
@@ -821,7 +824,7 @@ export class Game {
     e.creditos -= coste;
     e.calor = 0;
     audio.comercio();
-    this.hud.toast('Ficha limpia. Los cargos «se cayeron» del sistema.', 'dinero');
+    this.hud.toast(t('msj_ficha'), 'dinero');
     this.guardarJuego();
     this.mostrarMenuEstacion(estId);
   }
@@ -845,7 +848,7 @@ export class Game {
     e.remolcando = null;
     e.pruebaContrato = null;
     audio.comercio();
-    this.hud.toast(`Contrato cobrado: +${formatear(pago)} cr${vivo ? ' (VIVO ×1,6)' : ''} · Rep +4`, 'dinero');
+    this.hud.toast(t('msj_cobrado').replace('%C', formatear(pago)) + (vivo ? ' ' + t('vivo_x16') : '') + ' · REP +4', 'dinero');
     this.guardarJuego();
     this.mostrarMenuEstacion(e.ultimaEstacion);
   }
@@ -901,7 +904,7 @@ export class Game {
     this.menus.mostrar();
     this.menus.pausa(
       () => { this.menus.ocultar(); this.pausado = false; this.volando = true; },
-      () => { this.guardarJuego(); this.hud.toast('Partida guardada.'); },
+      () => { this.guardarJuego(); this.hud.toast(t('partida_guardada')); },
       () => this.menuOpciones(() => this.menuPausa()),
       () => { this.guardarJuego(); this.menuPrincipal(); },
       () => this.menuControles(() => this.menuPausa()),
@@ -914,8 +917,9 @@ export class Game {
       audio.vol, this.menus.sensibilidad, this.calidad,
       (bus, v) => { audio.setVol(bus, v); },
       (v) => { this.menus.sensibilidad = v; },
-      (q) => { this.aplicarCalidad(q); this.hud.toast(`Calidad: ${q.toUpperCase()}. Las sombras se aplican del todo al cambiar de sector.`); },
+      (q) => { this.aplicarCalidad(q); this.hud.toast(t('toast_calidad').replace('%Q', q.toUpperCase())); },
       volver,
+      () => { this.hud.toast(t('toast_idioma')); },
     );
   }
 
@@ -952,12 +956,12 @@ export class Game {
       if (ev.code === 'KeyN') {
         // N silencia/activa la música (M ya es el mapa)
         audio.muteMusica(!audio.musicaMuteada);
-        this.hud.toast(audio.musicaMuteada ? 'Música silenciada (N para activar)' : 'Música activada');
+        this.hud.toast(audio.musicaMuteada ? t('msj_musica_off') : t('msj_musica_on'));
         return;
       }
       if (ev.code === 'KeyH' && this.tutorial.activo) {
         this.tutorial.saltar();
-        this.hud.toast('Tutorial saltado. ¡Buena suerte ahí fuera!');
+        this.hud.toast(t('tut_saltado') + ' ' + t('buena_suerte'));
         return;
       }
       if (!this.volando || !this.player) return;
@@ -1005,7 +1009,7 @@ export class Game {
     }
     e.contramedidas--;
     p.contramedidas = 4;
-    this.hud.alerta('CONTRAMEDIDAS DESPLEGADAS', 'cian', 1.6);
+    this.hud.alerta(t('al_contramedidas'), 'cian', 1.6);
     // bengalas visibles: varios destellos calientes que se alejan de la nave
     const dirAtras = new THREE.Vector3(0, 0, 1).applyQuaternion(p.grupo.quaternion);
     for (let i = 0; i < 3; i++) {
@@ -1038,7 +1042,7 @@ export class Game {
     }
     if (!contenido.length) return;
     await this.gestor.soltarCargaJugador(p.pos.clone(), contenido);
-    this.hud.alerta('CARGA SOLTADA', '', 1.6);
+    this.hud.alerta(t('al_carga_soltada'), '', 1.6);
     // los piratas que te atacan van a por ella
     let desviados = 0;
     for (const n of this.gestor.npcs) {
@@ -1049,7 +1053,7 @@ export class Game {
         desviados++;
       }
     }
-    if (desviados > 0) this.hud.toast(`${desviados} pirata(s) van a por el cebo (6 s de ventaja).`);
+    if (desviados > 0) this.hud.toast(t('msj_cebo').replace('%N', String(desviados)));
     audio.comercio();
   }
 
@@ -1064,21 +1068,21 @@ export class Game {
     // pistas de contratos
     const objetivoCercano = this.gestor.npcs.find(n => !n.muerto && n.contratoId > 0 && n.pos.distanceTo(p.pos) < 3200);
     if (objetivoCercano && conEscanner) {
-      this.hud.alerta('FIRMA DETECTADA: OBJETIVO EN SECTOR', 'cian', 2.5);
+      this.hud.alerta(t('al_firma'), 'cian', 2.5);
       this.marcadorTemporal(objetivoCercano);
     } else if (objetivoCercano) {
-      this.hud.alerta('RASTRO TÉRMICO DÉBIL…', 'cian', 2);
+      this.hud.alerta(t('al_rastro'), 'cian', 2);
     } else if (conEscanner) {
-      this.hud.alerta('SIN FIRMAS DE CONTRATO AQUÍ', 'cian', 2);
+      this.hud.alerta(t('al_sin_firmas'), 'cian', 2);
     } else {
-      this.hud.alerta('ESCÁNER BÁSICO: SIN DATOS', '', 1.6);
+      this.hud.alerta(t('al_escaner_basico'), '', 1.6);
     }
     // carga de naves cercanas (útil para piratas)
     const cercanas = this.gestor.npcs.filter(n => !n.muerto && n.pos.distanceTo(p.pos) < 1500).slice(0, 3);
     for (const n of cercanas) {
       if (n.carga.length && n.faccion === 'comerciantes') {
         const c = n.carga.map(c2 => `${c2.cantidad}× ${mercancia(c2.mercanciaId).nombre}`).join(', ');
-        this.hud.toast(`${n.nombreEmpresa}: carga ${c}`);
+        this.hud.toast(`${n.nombreEmpresa}: ${t('msj_carga')} ${c}`);
       }
     }
     void e;
@@ -1101,7 +1105,7 @@ export class Game {
       this.objetivoIdx = (this.objetivoIdx + 1) % this.objetivosVisibles.length;
     }
     const obj = this.objetivosVisibles[this.objetivoIdx];
-    if (obj) this.hud.toast(`Objetivo fijado: ${obj.contratoId ? obj.nombrePropio : obj.def.nombre}`);
+    if (obj) this.hud.toast(t('msj_objetivo_fijado').replace('%N', obj.contratoId ? obj.nombrePropio : obj.def.nombre));
   }
 
   /* ================== INTERACCIÓN (F) ================== */
@@ -1124,11 +1128,11 @@ export class Game {
     const multa = Math.max(BALANCE.strikes.multa_min, Math.round(e.creditos * BALANCE.strikes.multa_fraccion));
     e.creditos = Math.max(0, e.creditos - multa);
     this.resumenRuta.ganado -= multa;
-    this.hud.toast(`Strike ${e.strikes.length}/3. Multa −${formatear(multa)} cr`, 'error');
+    this.hud.toast(t('msj_strike').replace('%N', String(e.strikes.length)) + ' · ' + t('muerte_multa') + ' −' + formatear(multa) + ' cr', 'error');
     if (e.strikes.length >= BALANCE.strikes.max) {
       e.suspensionLicenciaHasta = e.tiempoJuegoMin + BALANCE.strikes.suspension_min;
       e.strikes = [];
-      this.hud.alerta('LICENCIA SUSPENDIDA 10 MIN', 'rojo', 4);
+      this.hud.alerta(t('al_licencia'), 'rojo', 4);
     }
   }
 
@@ -1159,7 +1163,7 @@ export class Game {
       this.timerPatrulla = npc.faccion === 'comerciantes'
         ? Math.max(12, def.tiempo_respuesta_patrulla_s * 0.5)  // civil atacado: la mitad del tiempo
         : def.tiempo_respuesta_patrulla_s;
-      this.hud.alerta('PATRULLA ALERTADA', 'rojo', 3);
+      this.hud.alerta(t('al_patrulla_alertada'), 'rojo', 3);
       audio.alarma();
     }
   }
@@ -1182,7 +1186,7 @@ export class Game {
     if (npc.faccion === 'comerciantes') {
       e.reputacion = Math.max(0, e.reputacion + BALANCE.reputacion.destruir_civil);
       e.calor = Math.min(100, e.calor + BALANCE.calor.destruir_civil);
-      this.hud.toast('¡Has destruido un carguero civil! Rep −15 · Calor +25', 'error');
+      this.hud.toast(t('msj_carguero'), 'error');
     } else if (npc.faccion === 'piratas') {
       e.stats.piratasCazados++;
       this.revisarLogro('primer_blood');
@@ -1192,7 +1196,7 @@ export class Game {
         if (c && c.estado === 'activo') {
           e.pruebaContrato = c.id;
           this.gestor.soltarPrueba(npc.pos.clone(), c.id);
-          this.hud.toast('¡Objetivo de contrato destruido! Recoge la PRUEBA (contenedor marcado) y cobra en una estación legal.', '');
+          this.hud.toast(t('msj_objetivo_prueba'), '');
           audio.notificacion();
         }
       }
@@ -1297,7 +1301,7 @@ export class Game {
       if (tu.html) { panel.innerHTML = tu.html; panel.classList.remove('hidden'); }
       else panel.classList.add('hidden');
     }
-    if (tu.pasoSuperado >= 0) this.hud.toast(`Tutorial: paso ${tu.pasoSuperado + 1}/7 superado.`);
+    if (tu.pasoSuperado >= 0) this.hud.toast(t('tut_paso_ok').replace('%N', String(tu.pasoSuperado + 1)));
   }
 
   /** Cámara cinematográfica: orbita despacio la estación mientras se está atracado. */
@@ -1336,8 +1340,8 @@ export class Game {
       e.refrescoContratosMin -= 1;
       if (e.refrescoContratosMin <= 0) {
         refrescarContratos(e);
-        this.hud.toast('Tablón de contratos actualizado.');
-        this.hud.alerta('CONTRATOS ACTUALIZADOS', 'cian', 2);
+        this.hud.toast(t('msj_tablon'));
+        this.hud.alerta(t('al_contratos'), 'cian', 2);
         audio.notificacion();
       }
       // reponer tráfico
@@ -1362,7 +1366,7 @@ export class Game {
       this.limiteAviso -= dt;
       if (this.limiteAviso <= 0) {
         this.limiteAviso = 4;
-        this.hud.alerta('LÍMITE DEL SECTOR — VUELVE', 'rojo', 2.5);
+        this.hud.alerta(t('al_limite'), 'rojo', 2.5);
       }
     }
 
@@ -1450,7 +1454,7 @@ export class Game {
         if (proyectil.esIon) {
           this.proyectiles.impactoIon(n, ARMAS.canon_iones.dano_escudo!, ARMAS.canon_iones.dano_casco!);
           this.proyectiles.fxImpacto(pos, n.pos, 'casco', true, n.pos.distanceTo(p.pos) < 400);
-          if (n.motoresOff > 0) this.hud.toast('¡Motores del objetivo incapacitados!');
+          if (n.motoresOff > 0) this.hud.toast(t('msj_motores'));
         } else {
           capa = this.proyectiles.aplicarDano(n, proyectil.dano, false);
           this.proyectiles.fxImpacto(pos, n.pos, capa, false, n.pos.distanceTo(p.pos) < 400);
@@ -1466,7 +1470,7 @@ export class Game {
           // aviso de escudo caído del objetivo (una vez)
           if (!proyectil.esIon && capa === 'escudo' && n.escudo <= 0 && !n.escudoBajadoAvisado) {
             n.escudoBajadoAvisado = true;
-            this.hud.alerta('ESCUDO OBJETIVO CAÍDO', 'cian', 1.6);
+            this.hud.alerta(t('al_escudo_caido'), 'cian', 1.6);
           }
           // pirata que recibe daño huye o ataca
           if (n.faccion === 'piratas' && n.estado === 'patrulla') { n.estado = 'atacar'; n.objetivoJugador = true; }
@@ -1488,7 +1492,7 @@ export class Game {
       if (this.timerPatrulla <= 0) {
         this.timerPatrulla = -1;
         this.hud.patrullaTimer(false);
-        this.hud.alerta('¡PATRULLA EN EL SECTOR!', 'rojo', 3);
+        this.hud.alerta(t('al_patrulla_camino'), 'rojo', 3);
         audio.alarma();
         const base = p.pos.clone();
         const estacion = sector.estacion;
@@ -1500,7 +1504,7 @@ export class Game {
     // cazadores NPC cuando calor ≥ 70
     if (e.calor >= BALANCE.calor.umbrales.veto_y_cazadores && !this.cazadoresActivos) {
       this.cazadoresActivos = true;
-      this.hud.alerta('¡CAZADORES DE RECOMPENSAS!', 'rojo', 4);
+      this.hud.alerta(t('al_cazadores'), 'rojo', 4);
       audio.alarma();
       for (let i = 0; i < 2; i++) {
         const pp = p.pos.clone().add(new THREE.Vector3(rand(-600, 600), rand(-200, 200), rand(-600, 600)));
@@ -1521,7 +1525,7 @@ export class Game {
         if (Math.random() < 0.35) {
           p.recibirDano(rand(2, 7), false, this.vfx);
           p.shake = 0.7;
-          this.hud.alerta('IMPACTO DE METEORITO', 'rojo', 1.5);
+          this.hud.alerta(t('al_meteorito'), 'rojo', 1.5);
           audio.impactoCasco();
         }
       }
@@ -1540,8 +1544,8 @@ export class Game {
     for (const puerta of sector.puertas) {
       if (p.pos.distanceTo(puerta.pos) < puerta.radio) { puertaCerca = puerta; break; }
     }
-    if (cercaEst && !cercaPuertaNegada(p, sector, e)) this.hud.prompt(true, 'ATRACAR');
-    else if (puertaCerca) this.hud.prompt(true, `SALTAR A ${nombreSector(puertaCerca.destino).toUpperCase()}`);
+    if (cercaEst && !cercaPuertaNegada(p, sector, e)) this.hud.prompt(true, t('atracar'));
+    else if (puertaCerca) this.hud.prompt(true, `${t('saltar_a')} ${nombreSector(puertaCerca.destino).toUpperCase()}`);
     else this.hud.prompt(false);
 
     // HUD: viñeta roja con pulso si el casco < 30 %
@@ -1624,8 +1628,8 @@ export class Game {
           e.remolcando = c.id;
           obj.muerto = true;
           this.scene.remove(obj.grupo);
-          this.hud.toast(`¡${obj.nombrePropio} capturado VIVO! Remolcado en el tractor. Cobra en una estación legal.`, 'dinero');
-          this.hud.alerta('OBJETIVO CAPTURADO', 'cian', 3);
+          this.hud.toast(t('msj_capturado_vivo').replace('%N', obj.nombrePropio), 'dinero');
+          this.hud.alerta(t('al_capturado'), 'cian', 3);
           audio.notificacion();
           this.guardarJuego();
         }
@@ -1650,10 +1654,10 @@ export class Game {
     }
     if (b.tipo === 'prueba' && b.contratoId) {
       e.pruebaContrato = b.contratoId;
-      this.hud.toast('PRUEBA del objetivo recogida. Cobra en una estación legal.');
+      this.hud.toast(t('msj_prueba'));
       audio.notificacion();
     } else {
-      this.hud.toast(recogido > 0 ? `Botín recogido: ${recogido} u${b.robado ? ' (robado — solo mercado negro)' : ''}` : 'Bodega llena.', recogido > 0 ? 'dinero' : 'error');
+      this.hud.toast(recogido > 0 ? t('msj_botin_recogido').replace('%U', String(recogido)) + (b.robado ? ' ' + t('msj_robado') : '') : t('msj_bodega_llena'), recogido > 0 ? 'dinero' : 'error');
       audio.recoger();
     }
     this.gestor.recogerBotin(b);
@@ -1798,7 +1802,7 @@ export class Game {
     if (e.logros[id]) return;
     e.logros[id] = true;
     const def = LOGROS.find(l => l.id === id);
-    this.hud.toast(`LOGRO DESBLOQUEADO — ${def?.nombre ?? id}`, 'reputacion');
+    this.hud.toast(t('msj_logro').replace('%N', def?.nombre ?? id), 'reputacion');
     audio.notificacion();
     this.guardarJuego();
   }

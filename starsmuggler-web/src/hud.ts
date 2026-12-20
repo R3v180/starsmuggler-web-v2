@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Npc } from './npc';
 import { COLORES_FACCION } from './data';
 import { formatear } from './data';
+import { t } from './i18n';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -66,11 +67,11 @@ export class Hud {
       $('hc-detalle').textContent = d.contrato.detalle;
       const est = $('hc-estado');
       if (d.contrato.accion === 'entregar') {
-        est.textContent = 'ENTREGAR EN ESTACIÓN LEGAL ▸';
+        est.textContent = t('entregar');
         est.className = 'hc-estado entregar';
         cw.classList.add('destacar');
       } else {
-        est.textContent = d.contrato.enSector ? '¡OBJETIVO EN ESTE SECTOR! ▸' : 'BUSCAR ▸';
+        est.textContent = d.contrato.enSector ? t('objetivo_aqui') : t('buscar');
         est.className = `hc-estado ${d.contrato.enSector ? 'aqui' : 'buscar'}`;
         cw.classList.toggle('destacar', d.contrato.enSector);
       }

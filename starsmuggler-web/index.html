@@ -17,20 +17,20 @@
       <!-- Arriba izquierda: escudo / casco / energía -->
       <div class="hud-panel hud-tl">
         <div class="hud-ship-name"><span id="hud-nave">Mulo</span><span id="hud-sector" class="hud-sector">Alfa Centinela</span></div>
-        <div class="bar-row"><span class="bar-label">ESCUDO</span><div class="bar escudo"><div id="bar-escudo" class="bar-fill"></div></div><span id="val-escudo" class="bar-val">80</span></div>
-        <div class="bar-row"><span class="bar-label">CASCO</span><div class="bar casco"><div id="bar-casco" class="bar-fill"></div></div><span id="val-casco" class="bar-val">120</span></div>
-        <div class="bar-row"><span class="bar-label">ENERGÍA</span><div class="bar energia"><div id="bar-energia" class="bar-fill"></div></div><span id="val-energia" class="bar-val">100</span></div>
+        <div class="bar-row"><span class="bar-label" id="hud-escudo-lbl">ESCUDO</span><div class="bar escudo"><div id="bar-escudo" class="bar-fill"></div></div><span id="val-escudo" class="bar-val">80</span></div>
+        <div class="bar-row"><span class="bar-label" id="hud-casco-lbl">CASCO</span><div class="bar casco"><div id="bar-casco" class="bar-fill"></div></div><span id="val-casco" class="bar-val">120</span></div>
+        <div class="bar-row"><span class="bar-label" id="hud-energia-lbl">ENERGÍA</span><div class="bar energia"><div id="bar-energia" class="bar-fill"></div></div><span id="val-energia" class="bar-val">100</span></div>
         <div class="bar-row mod-row" id="hud-mods"></div>
       </div>
 
       <!-- Arriba derecha: reputación / calor / créditos -->
       <div class="hud-panel hud-tr">
-        <div class="bar-row"><span class="bar-label">REP</span><div class="bar rep"><div id="bar-rep" class="bar-fill"></div></div><span id="val-rep" class="bar-val">50</span></div>
-        <div class="bar-row"><span class="bar-label">CALOR</span><div class="bar calor"><div id="bar-calor" class="bar-fill"></div></div><span id="val-calor" class="bar-val">0</span></div>
-        <div id="calor-icono" class="calor-icono hidden">⚠ CALOR CRÍTICO</div>
-        <div class="credits-row"><span class="credits-label">CRÉDITOS</span><span id="val-creditos" class="credits">1.500</span></div>
-        <div class="strikes-row"><span class="strikes-label">STRIKES</span><span id="val-strikes" class="strikes">○○○</span></div>
-        <div id="hud-recompensa" class="wanted hidden">RECOMPENSA: <span id="val-recompensa">0</span> cr</div>
+        <div class="bar-row"><span class="bar-label" id="hud-rep-lbl">REP</span><div class="bar rep"><div id="bar-rep" class="bar-fill"></div></div><span id="val-rep" class="bar-val">50</span></div>
+        <div class="bar-row"><span class="bar-label" id="hud-calor-lbl">CALOR</span><div class="bar calor"><div id="bar-calor" class="bar-fill"></div></div><span id="val-calor" class="bar-val">0</span></div>
+        <div id="calor-icono" class="calor-icono hidden">⚠ <span data-label="calor_critico">CALOR CRÍTICO</span></div>
+        <div class="credits-row"><span class="credits-label" id="credits-lbl">CRÉDITOS</span><span id="val-creditos" class="credits">1.500</span></div>
+        <div class="strikes-row"><span class="strikes-label" id="strikes-lbl">STRIKES</span><span id="val-strikes" class="strikes">○○○</span></div>
+        <div id="hud-recompensa" class="wanted hidden"><span data-label="recompensa">RECOMPENSA: </span><span id="val-recompensa">0</span> cr</div>
       </div>
 
       <!-- Centro: retícula + objetivo -->
@@ -58,14 +58,14 @@
         </div>
         <div id="alerta" class="hidden"></div>
         <div id="escaneo" class="hidden">
-          <div class="escaneo-titulo">INSPECCIÓN POLICIAL</div>
+          <div class="escaneo-titulo" data-label="inspeccion_policial">INSPECCIÓN POLICIAL</div>
           <div class="escaneo-barra"><div id="escaneo-fill"></div></div>
         </div>
       </div>
 
       <!-- Abajo izquierda: carga, armas y contrato activo -->
       <div class="hud-panel hud-bl">
-        <div class="hud-carga"><span class="bar-label">BODEGA</span><span id="val-carga">0/20</span><span id="carga-ilegal" class="carga-ilegal hidden">⚠ ILEGAL</span></div>
+        <div class="hud-carga"><span class="bar-label" id="hud-bodega-lbl">BODEGA</span><span id="val-carga">0/20</span><span id="carga-ilegal" class="carga-ilegal hidden">⚠ ILEGAL</span></div>
         <div class="arma-row" id="arma-row">
           <span class="arma activa" id="arma-laser">LÁSER</span>
           <span class="arma" id="arma-iones">IONES</span>
@@ -83,7 +83,7 @@
       <div class="hud-panel hud-br">
         <canvas id="radar" width="200" height="200"></canvas>
         <div class="vel-row"><span id="val-vel">0</span><span class="vel-unid"> u/s</span></div>
-        <div id="patrulla-timer" class="patrulla hidden">PATRULLA EN CAMINO <span id="patrulla-seg">40</span>s</div>
+        <div id="patrulla-timer" class="patrulla hidden"><span data-label="al_patrulla_timer">PATRULLA EN CAMINO </span><span id="patrulla-seg">40</span>s</div>
       </div>
 
       <!-- Marcadores de mundo -->
