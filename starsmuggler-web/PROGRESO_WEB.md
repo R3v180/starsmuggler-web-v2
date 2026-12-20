@@ -86,3 +86,22 @@ Nueva partida (pirata) → vuelo → disparo con convergencia → impacto con hi
 Continuar con el BLOQUE 5 (HUD) y 7 (bloom/calidad/F1) — son los de más impacto
 visual restante. La base de código está limpia: 0 errores de compilación y 0
 warnings en consola en la última verificación completa de partida.
+
+## Verificación final de la sesión
+- `npm run build` ✔ sin errores (bundle 703 kB / 189 kB gzip).
+- Partida pirata completa en navegador headless: vuelo, disparo con convergencia,
+  escudo NPC derribado (50→0), hitmarker visible, 0 errores/0 warnings en consola.
+- 27 SFX nuevos en .ogg+.mp3, todo CC0 documentado en AUDIO_ORIGEN.md.
+- 12 commits, estado limpio, sin push (como se pidió).
+
+## Lo que NO llegó a hacerse en esta sesión (por límite de tiempo del agente)
+- BLOQUE 5 completo (HUD: zonas reservadas de paneles, km con decimal, calor
+  parpadeando, resumen al atracar mejorado, contrato activo permanente).
+- BLOQUE 7 (bloom EffectComposer + calidad bajo/medio/alto + panel F1).
+- BLOQUE 8 (multi-slot de guardado, export/import JSON, migraciones).
+- BLOQUE 9 (tutorial interactivo, eventos de sector, resumen de muerte con stats).
+- BLOQUE 10 (fragata, i18n).
+- Del BLOQUE 6 quedan pendientes: cámara sin atravesar asteroides, suavizado
+  1−exp(−k·dt), vista cinemática al atracar/saltar, gamepad.
+- Todo lo anterior está especificado arriba y el código base está limpio para
+  continuar: la siguiente sesión puede empezar directamente por BLOQUE 5.
