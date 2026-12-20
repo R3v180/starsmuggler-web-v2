@@ -66,12 +66,14 @@ export class SistemaVFX {
       const mat = new THREE.PointsMaterial({
         size: 3, map: tex, transparent: true, depthWrite: false,
         blending: aditivo ? THREE.AdditiveBlending : THREE.NormalBlending,
-        vertexColors: true, sizeAttenuation: true, opacity: aditivo ? 1 : 0.55,
+        vertexColors: true, sizeAttenuation: true, opacity: aditivo ? 0.85 : 0.5,
       });
       mat.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader
           .replace('uniform float size;', 'uniform float size; attribute float tam;')
-          .replace('gl_PointSize = size;', 'gl_PointSize = tam;');
+          // limita el tamaño en pantalla: sin esto la atenuación por distancia
+          // hace que cada partícula ocupe cientos de píxeles y se queme a blanco
+          .replace('gl_PointSize = tam;', 'gl_PointSize = clamp(tam, 0.0, 24.0);');
       };
       const points = new THREE.Points(geo, mat);
       points.frustumCulled = false;
@@ -195,10 +197,11 @@ export class SistemaVFX {
   }
 
   estelaMotor(pos: THREE.Vector3, color: THREE.ColorRepresentation, potencia: number, dt: number) {
-    const n = Math.max(1, Math.round(potencia * 3 * dt * 60));
+    // pocos puntos pequeños y poco opacos: la estela acompaña, nunca tapa
+    const n = Math.max(1, Math.round(potencia * 1.2 * dt * 60));
     for (let i = 0; i < n; i++) {
-      const jitter = new THREE.Vector3().randomDirection().multiplyScalar(0.4);
-      this.spawn('glow', pos.clone().add(jitter), jitter.multiplyScalar(3), color, rand(0.9, 1.8) * (0.7 + potencia * 0.6), rand(0.25, 0.5), 0);
+      const jitter = new THREE.Vector3().randomDirection().multiplyScalar(0.25);
+      this.spawn('glow', pos.clone().add(jitter), jitter.multiplyScalar(1.5), color, rand(0.35, 0.65) * (0.6 + potencia * 0.5), rand(0.2, 0.45), 0);
     }
   }
 
@@ -236,7 +239,7 @@ export class SistemaVFX {
         if (ia < MAX_PARTICULAS) {
           this.posAdit[ia * 3] = p.pos.x; this.posAdit[ia * 3 + 1] = p.pos.y; this.posAdit[ia * 3 + 2] = p.pos.z;
           this.colAdit[ia * 3] = col.r * alpha; this.colAdit[ia * 3 + 1] = col.g * alpha; this.colAdit[ia * 3 + 2] = col.b * alpha;
-          this.sizeAdit[ia] = tamaño * 3.2;
+          this.sizeAdit[ia] = p.tipo === 'glow' ? tamaño * 1.4 : tamaño * 3.2;
           ia++;
         }
       }
@@ -322,6 +325,59 @@ export class PolvoEspacial {
       if (dx > r) this.pos[ix] -= r * 2; else if (dx < -r) this.pos[ix] += r * 2;
       if (dy > r) this.pos[ix + 1] -= r * 2; else if (dy < -r) this.pos[ix + 1] += r * 2;
       if (dz > r) this.pos[ix + 2] -= r * 2; else if (dz < -r) this.pos[ix + 2] += r * 2;
+    }
+    this.geo.attributes.position.needsUpdate = true;
+  }
+}
+
+/* ---------- LÍNEAS DE VELOCIDAD (boost) ----------
+   Segmentos aditivos que estiran con la velocidad y solo aparecen
+   con boost / velocidad alta, a los lados del campo de visión. */
+export class LineasVelocidad {
+  private geo: THREE.BufferGeometry;
+  private pos: Float32Array;
+  private mesh: THREE.LineSegments;
+  private readonly num = 44;
+
+  constructor(scene: THREE.Scene) {
+    const pos = new Float32Array(this.num * 6);
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xbfe8ff, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.mesh = new THREE.LineSegments(this.geo, mat);
+    this.mesh.frustumCulled = false;
+    this.pos = pos;
+    scene.add(this.mesh);
+  }
+
+  /** actualiza las líneas alrededor de la nave.
+   *  intensidad 0..1 (velocidad rel. o boost), dirAdelante = -Z mundo de la nave */
+  actualizar(posNave: THREE.Vector3, dirAdelante: THREE.Vector3, intensidad: number, dt: number, camPos: THREE.Vector3) {
+    const mat = this.mesh.material as THREE.LineBasicMaterial;
+    mat.opacity = Math.min(0.5, intensidad * 0.5);
+    if (mat.opacity <= 0.01) { this.mesh.visible = false; return; }
+    this.mesh.visible = true;
+    const largo = 6 + intensidad * 34;
+    const avance = intensidad * 340 * dt;
+    for (let i = 0; i < this.num; i++) {
+      const ix = i * 6;
+      // reposición envolvente alrededor de la cámara/nave en el plano perpendicular
+      const dx = this.pos[ix] - camPos.x, dy = this.pos[ix + 1] - camPos.y, dz = this.pos[ix + 2] - camPos.z;
+      const r = 300;
+      if (dx > r || dx < -r || dy > r || dy < -r || dz > r || dz < -r) {
+        const lado = new THREE.Vector3(
+          (Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5),
+        ).cross(dirAdelante).normalize().multiplyScalar(26 + Math.random() * 60);
+        const base = posNave.clone().add(lado);
+        this.pos[ix] = base.x; this.pos[ix + 1] = base.y; this.pos[ix + 2] = base.z;
+      }
+      // fin del segmento = principio − dirección de avance
+      this.pos[ix + 3] = this.pos[ix] - dirAdelante.x * avance - dirAdelante.x * largo * 0.0;
+      this.pos[ix + 4] = this.pos[ix + 1] - dirAdelante.y * avance;
+      this.pos[ix + 5] = this.pos[ix + 2] - dirAdelante.z * avance;
     }
     this.geo.attributes.position.needsUpdate = true;
   }

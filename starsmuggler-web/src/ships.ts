@@ -144,22 +144,36 @@ export async function crearNave(idModelo: string, faccion: Faccion, texGlow: THR
     });
     const s = new THREE.Sprite(mat);
     s.position.copy(p);
-    s.scale.setScalar(cfg.longitud * 0.14);
+    s.scale.setScalar(cfg.longitud * 0.11);
     grupo.add(s);
     glowSprites.push(s);
   }
 
-  // plume alargado (cono aditivo que se estira con la potencia del motor)
+  // plume alargado: cono aditivo con la BASE en la tobera y la punta hacia
+  // atrás (+Z local). Fundido a transparente hacia la punta (alpha por
+  // vértice: canal alfa del atributo color de 4 componentes).
   const plumes: THREE.Mesh[] = [];
+  const largoPlume = cfg.longitud * 0.62;
+  const plumeGeo = new THREE.ConeGeometry(cfg.longitud * 0.05, largoPlume, 12, 1, true);
+  plumeGeo.rotateX(Math.PI / 2);            // punta hacia +Z (atrás de la nave)
+  plumeGeo.translate(0, 0, largoPlume / 2); // base (tobera) en el origen local
+  {
+    const posiciones = plumeGeo.attributes.position;
+    const colores = new Float32Array(posiciones.count * 4);
+    for (let i = 0; i < posiciones.count; i++) {
+      const t = THREE.MathUtils.clamp(posiciones.getZ(i) / largoPlume, 0, 1); // 0 base → 1 punta
+      const a = (1 - t) * (1 - t); // fundido cuadrático hacia la punta
+      colores[i * 4] = 1; colores[i * 4 + 1] = 1; colores[i * 4 + 2] = 1; colores[i * 4 + 3] = a;
+    }
+    plumeGeo.setAttribute('color', new THREE.BufferAttribute(colores, 4));
+  }
   const plumeMat = new THREE.MeshBasicMaterial({
-    color: colorLuz, transparent: true, opacity: 0.38,
+    color: colorLuz, vertexColors: true, transparent: true, opacity: 0.5,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   });
-  const plumeGeo = new THREE.ConeGeometry(cfg.longitud * 0.09, cfg.longitud * 0.55, 10, 1, true);
-  plumeGeo.rotateX(-Math.PI / 2);
   for (const p of motores) {
     const plume = new THREE.Mesh(plumeGeo, plumeMat.clone());
-    plume.position.copy(p).add(new THREE.Vector3(0, 0, cfg.longitud * 0.28));
+    plume.position.copy(p);
     plume.scale.set(1, 1, 0.35);
     grupo.add(plume);
     plumes.push(plume);
@@ -174,12 +188,12 @@ export function actualizarGlows(nave: NaveModelo, potencia: number, boost: boole
   const pulso = rand(0.92, 1.08);
   for (const s of nave.glowSprites) {
     if (s.userData.tamañoBase === undefined) s.userData.tamañoBase = s.scale.x;
-    s.scale.setScalar(s.userData.tamañoBase * (0.6 + potencia * 0.7 + (boost ? 0.9 : 0)) * pulso);
-    (s.material as THREE.SpriteMaterial).opacity = 0.55 + Math.min(0.45, potencia * 0.4 + (boost ? 0.2 : 0));
+    s.scale.setScalar(s.userData.tamañoBase * (0.55 + potencia * 0.5 + (boost ? 0.7 : 0)) * pulso);
+    (s.material as THREE.SpriteMaterial).opacity = 0.4 + Math.min(0.4, potencia * 0.3 + (boost ? 0.15 : 0));
   }
-  const estiramiento = 0.4 + potencia * 0.85 + (boost ? 0.65 : 0);
+  const estiramiento = 0.45 + potencia * 0.8 + (boost ? 0.8 : 0);
   for (const pl of nave.plumes) {
-    pl.scale.set(0.8 + potencia * 0.25, 0.8 + potencia * 0.25, estiramiento * pulso);
-    (pl.material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.min(0.36, potencia * 0.24 + (boost ? 0.12 : 0));
+    pl.scale.set(0.7 + potencia * 0.2, 0.7 + potencia * 0.2, estiramiento * pulso);
+    (pl.material as THREE.MeshBasicMaterial).opacity = 0.28 + Math.min(0.3, potencia * 0.2 + (boost ? 0.1 : 0));
   }
 }

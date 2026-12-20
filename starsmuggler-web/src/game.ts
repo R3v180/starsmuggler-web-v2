@@ -13,7 +13,7 @@ import {
   BALANCE, sectorDef, mercancia, formatear, COLORES_FACCION,
 } from './data';
 import { audio } from './audio';
-import { SistemaVFX, PolvoEspacial } from './vfx';
+import { SistemaVFX, PolvoEspacial, LineasVelocidad } from './vfx';
 import { crearNave } from './ships';
 import { SistemaProyectiles, Impactable } from './combat';
 import { Npc, GestorNpcs, BotinContenedor } from './npc';
@@ -21,7 +21,7 @@ import { Player } from './player';
 import { construirSector, cargarCielo, Sector3D, Puerta } from './world';
 import { Hud, Radar, Marcadores, mostrarHud } from './hud';
 import { Menus, AccionesEstacion } from './menus';
-import { rand, elegir } from './util';
+import { rand, elegir, clamp } from './util';
 import { ARMAS } from './data';
 
 export class Game {
@@ -36,6 +36,7 @@ export class Game {
   private proyectiles!: SistemaProyectiles;
   private vfx!: SistemaVFX;
   private polvo!: PolvoEspacial;
+  private lineasVel!: LineasVelocidad;
   private gestor!: GestorNpcs;
   private hud = new Hud();
   private radar!: Radar;
@@ -111,6 +112,7 @@ export class Game {
     this.proyectiles = new SistemaProyectiles(this.scene, this.vfx);
     this.gestor = new GestorNpcs(this.scene, this.vfx, this.proyectiles, this.texGlow);
     this.polvo = new PolvoEspacial(this.scene, this.texturasVfx['chispa']);
+    this.lineasVel = new LineasVelocidad(this.scene);
     this.radar = new Radar(document.getElementById('radar') as HTMLCanvasElement);
 
     this.configurarEntradaGlobal();
@@ -889,6 +891,13 @@ export class Game {
     }
     this.vfx.actualizar(dt);
     this.polvo.actualizar(this.cam.position);
+    // líneas de velocidad (boost / velocidad alta)
+    if (this.player) {
+      const dirAdelante = new THREE.Vector3(0, 0, -1).applyQuaternion(this.player.grupo.quaternion);
+      const relVel = this.player.vel.length() / Math.max(1, this.player.velMaxEfectiva);
+      const intensidad = this.player.boostSostenido ? 1 : clamp((relVel - 0.85) * 2, 0, 1);
+      this.lineasVel.actualizar(this.player.pos, dirAdelante, intensidad, dt, this.cam.position);
+    }
 
     // animaciones del sector
     for (const a of this.sector.animables) a.tick(this.tGlobal, dt);

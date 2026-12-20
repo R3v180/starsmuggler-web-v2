@@ -197,8 +197,7 @@ export class Player implements ImpactableLike {
     for (const m of this.modelo.motores) {
       const atras = this.grupo.localToWorld(m.clone());
       vfx.estelaMotor(atras, 0x8ffbe0, potencia * 0.8 + (boost ? 0.6 : 0), dt);
-    }
-    // humo si casco bajo
+    }    // humo si casco bajo
     if (this.casco < this.cascoMax * 0.3) {
       vfx.humoDano(this.pos.clone(), dt);
     }
