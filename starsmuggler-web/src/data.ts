@@ -301,24 +301,8 @@ export const LOGROS: LogroDef[] = [
 ];
 
 // ---------- NOTICIAS ----------
-/** Titulares para los eventos de sector activos (ticker de vuelo y estación). */
-export const NOTICIA_EVENTO: Record<string, string> = {
-  flota_lujo: 'Un convoy de lujo sin escolta cruza el sector cargado de electrónica.',
-  redada: 'Redada policial en marcha: inspecciones garantizadas en todo el sector.',
-  tormenta_asteroides: 'Alerta de tormenta de asteroides: los cascos ligeros corren peligro.',
-};
-export const NOTICIAS_BASE = [
-  'La Patrulla de Alfa recuerda: el contrabando de estimulantes sigue penalizado con 3 strikes.',
-  'Ceres Logistics sube el precio del combustible tras el último ataque pirata.',
-  'Se busca vivo o muerto: consultad el tablón de contratos de vuestra estación más cercana.',
-  'El Refugio Sigma niega ser un mercado negro. También niega existir.',
-  'Rumores de un convoy de lujo cruzando Gamma sin escolta.',
-  'Delta Agro celebra su cosecha récord de comida sintética.',
-  'Aviso a cargueros: asteroides desplazados cerca de las puertas de Beta.',
-  'La licencia de caza se tramita en estaciones legales por 500 cr.',
-  'Los cazadores informan: los objetivos vivos pagan un 60 % más.',
-  'Se desaconseja volar con calor superior a 50. No preguntéis por qué.',
-];
+// Los titulares de eventos y las noticias base del ticker viven ahora como
+// claves ES/EN en src/i18n.ts (noticia_<tipo> y CLAVES_NOTICIAS_BASE).
 
 // Utilidades
 export function mercancia(id: string): Mercancia {

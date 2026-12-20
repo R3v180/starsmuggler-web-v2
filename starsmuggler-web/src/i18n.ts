@@ -176,6 +176,8 @@ const DICCIONARIO: Record<string, Par> = {
   activa_lbl: { es: '— ACTIVA', en: '— ACTIVE' },
   nivel: { es: 'Nivel', en: 'Level' },
   ultima_vez: { es: 'Última vez visto:', en: 'Last seen:' },
+  // tarjeta de contrato activo en vuelo (HUD)
+  contrato_visto_en: { es: 'Nivel %N · visto en %S', en: 'Level %N · last seen in %S' },
   estado: { es: 'Estado', en: 'Status' },
   entregable: { es: '¡ENTREGABLE AQUÍ!', en: 'DELIVERABLE HERE!' },
   profugo: { es: 'prófugo', en: 'at large' },
@@ -262,6 +264,17 @@ const DICCIONARIO: Record<string, Par> = {
   noticia_flota_lujo: { es: 'Un convoy de lujo sin escolta cruza el sector cargado de electrónica.', en: 'An unescorted luxury convoy crosses the sector loaded with electronics.' },
   noticia_redada: { es: 'Redada policial en marcha: inspecciones garantizadas en todo el sector.', en: 'Police raid underway: inspections guaranteed across the sector.' },
   noticia_tormenta_asteroides: { es: 'Alerta de tormenta de asteroides: los cascos ligeros corren peligro.', en: 'Asteroid storm warning: light hulls are in danger.' },
+  // noticias base del ticker de estación (antes NOTICIAS_BASE en data.ts)
+  noticia_base_strikes: { es: 'La Patrulla de Alfa recuerda: el contrabando de estimulantes sigue penalizado con 3 strikes.', en: 'The Alfa Patrol reminds you: stimulant smuggling still carries 3 strikes.' },
+  noticia_base_combustible: { es: 'Ceres Logistics sube el precio del combustible tras el último ataque pirata.', en: 'Ceres Logistics raises fuel prices after the latest pirate attack.' },
+  noticia_base_sebusca: { es: 'Se busca vivo o muerto: consultad el tablón de contratos de vuestra estación más cercana.', en: 'Wanted alive or dead: check the bounty board at your nearest station.' },
+  noticia_base_refugio: { es: 'El Refugio Sigma niega ser un mercado negro. También niega existir.', en: 'The Sigma Refuge denies being a black market. It also denies existing.' },
+  noticia_base_convoy: { es: 'Rumores de un convoy de lujo cruzando Gamma sin escolta.', en: 'Rumors of a luxury convoy crossing Gamma unescorted.' },
+  noticia_base_cosecha: { es: 'Delta Agro celebra su cosecha récord de comida sintética.', en: 'Delta Agro celebrates its record synthetic food harvest.' },
+  noticia_base_asteroides: { es: 'Aviso a cargueros: asteroides desplazados cerca de las puertas de Beta.', en: 'Hauler notice: displaced asteroids near the Beta gates.' },
+  noticia_base_licencia: { es: 'La licencia de caza se tramita en estaciones legales por 500 cr.', en: 'Hunting licenses are filed at legal stations for 500 cr.' },
+  noticia_base_vivos: { es: 'Los cazadores informan: los objetivos vivos pagan un 60 % más.', en: 'Hunters report: live targets pay 60% more.' },
+  noticia_base_calor: { es: 'Se desaconseja volar con calor superior a 50. No preguntéis por qué.', en: 'Flying with heat above 50 is discouraged. Do not ask why.' },
   al_convoy: { es: 'CONVOY DE LUJO DETECTADO', en: 'LUXURY CONVOY DETECTED' },
   al_redada: { es: 'REDADA POLICIAL EN EL SECTOR', en: 'POLICE RAID IN THE SECTOR' },
   al_tormenta: { es: 'TORMENTA DE ASTEROIDES', en: 'ASTEROID STORM' },
@@ -361,6 +374,21 @@ export function t(clave: string): string {
   if (par[idioma as 'en'] !== undefined) return par[idioma as 'en'];
   return par.en;
 }
+
+/** Claves ES/EN de las noticias base del ticker de estación
+ *  (antes NOTICIAS_BASE en data.ts). Resolver con t(...)/tt(...). */
+export const CLAVES_NOTICIAS_BASE: string[] = [
+  'noticia_base_strikes',
+  'noticia_base_combustible',
+  'noticia_base_sebusca',
+  'noticia_base_refugio',
+  'noticia_base_convoy',
+  'noticia_base_cosecha',
+  'noticia_base_asteroides',
+  'noticia_base_licencia',
+  'noticia_base_vivos',
+  'noticia_base_calor',
+];
 
 /** Aplica el idioma a las etiquetas estáticas del HUD (index.html). */
 export function aplicarIdiomaHud() {

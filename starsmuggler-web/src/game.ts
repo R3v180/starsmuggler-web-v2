@@ -29,7 +29,7 @@ import { Menus, AccionesEstacion } from './menus';
 import { Tutorial } from './tutorial';
 import { t, aplicarIdiomaHud, cargarIdioma } from './i18n';
 import { rand, elegir, clamp } from './util';
-import { ARMAS, NOTICIA_EVENTO } from './data';
+import { ARMAS } from './data';
 import { NivelCalidad, PARAMS_CALIDAD, cargarCalidad, guardarCalidad, pixelRatioEfectivo, fijarSombrasActivas } from './calidad';
 
 export class Game {
@@ -1782,13 +1782,13 @@ export class Game {
     // prioridad: contrato entregable (prueba recogida o objetivo remolcado)
     const pendiente = e.contratos.find(c => c.estado === 'activo' && (e.remolcando === c.id || e.pruebaContrato === c.id));
     if (pendiente) {
-      return { nombre: pendiente.nombre, detalle: `Nivel ${pendiente.nivel}`, accion: 'entregar', enSector: true };
+      return { nombre: pendiente.nombre, detalle: `${t('nivel')} ${pendiente.nivel}`, accion: 'entregar', enSector: true };
     }
     const activo = e.contratos.find(c => c.estado === 'activo');
     if (!activo) return null;
     return {
       nombre: activo.nombre,
-      detalle: `Nivel ${activo.nivel} · visto en ${sectorDef(activo.sectorVisto).nombre}`,
+      detalle: t('contrato_visto_en').replace('%N', String(activo.nivel)).replace('%S', sectorDef(activo.sectorVisto).nombre),
       accion: 'buscar',
       enSector: activo.sectorVisto === e.sector,
     };

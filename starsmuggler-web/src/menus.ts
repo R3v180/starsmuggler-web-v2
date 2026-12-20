@@ -10,12 +10,12 @@ import {
 } from './state';
 import {
   MERCANCIAS, mercancia, ESTACIONES, SECTORES, sectorDef, NAVES, MEJORAS, ARMAS,
-  BALANCE, formatear, NOTICIAS_BASE, NOTICIA_EVENTO, LOGROS,
+  BALANCE, formatear, LOGROS,
 } from './data';
 import { precioLegal, precioContrabando } from './economy';
 import { audio } from './audio';
 import {
-  t as tt, IDIOMAS, Idioma, idiomaActual, fijarIdioma, aplicarIdiomaHud,
+  t as tt, IDIOMAS, Idioma, idiomaActual, fijarIdioma, aplicarIdiomaHud, CLAVES_NOTICIAS_BASE,
 } from './i18n';
 
 export interface AccionesEstacion {
@@ -238,7 +238,7 @@ export class Menus {
       .filter(ev => ev.sector === est.sector && e.tiempoJuegoMin < ev.hastaMin)
       .map(ev => tt('noticia_' + ev.tipo) ?? '')
       .filter(Boolean);
-    const noticias = [...eventosAqui, ...NOTICIAS_BASE];
+    const noticias = [...eventosAqui, ...CLAVES_NOTICIAS_BASE.map(clave => tt(clave))];
     const ticker = document.createElement('div');
     ticker.className = 'ticker';
     ticker.innerHTML = `<div class="ticker-inner">◆ ${noticias.join(' ◆ ')}</div>`;

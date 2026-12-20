@@ -238,3 +238,32 @@ El usuario haría la sesión larga, pero estas se pueden hacer en minutos:
 ### Seguridad / Git
 - Historial git limpiado de `.env` (ver commit de limpieza / force-push a `origin/main`).
 - **⚠ Recordatorio para el usuario**: aunque `.env` ya no está en el historial de Git, **rota/cambia la contraseña de la base de datos** porque estuvo expuesta anteriormente.
+
+---
+
+## z.ai (2026-12-20) — Limpieza e i18n final ✔ (listo para prueba de Antigravity)
+
+Sobre `8dbd0e7` (main), **sin push**: parche `starsmuggler-i18n-limpieza.patch`
+(aplica limpio con `git apply starsmuggler-i18n-limpieza.patch`, tanto desde la
+raíz del repositorio como desde dentro de `starsmuggler-web/`).
+
+1. **Tarjeta de contrato activo en vuelo** (`src/game.ts`): nueva clave ES/EN
+   `contrato_visto_en` en `src/i18n.ts` — `Nivel %N · visto en %S` /
+   `Level %N · last seen in %S` — resuelta con `t(...)`. La rama entregable
+   (misma tarjeta) usa la clave ya existente `nivel` (`Nivel`/`Level`). El nombre
+   del sector sigue sin traducir a propósito: es nombre propio, igual que en el
+   resto del juego. Los estados ENTREGAR/BUSCAR/¡EN ESTE SECTOR! ya pasaban por `t(...)`.
+2. **Noticias base del ticker de estación**: `NOTICIAS_BASE` eliminada de
+   `src/data.ts`; ahora son 10 claves `noticia_base_*` ES/EN en `src/i18n.ts`
+   (lista exportada `CLAVES_NOTICIAS_BASE`) y `src/menus.ts` las resuelve con
+   `tt(...)` en el ticker (mismo orden y texto ES que antes).
+3. **Imports muertos**: `NOTICIA_EVENTO` quitado de `src/game.ts` y `src/menus.ts`
+   y **borrado de `src/data.ts`** (sin usos: el ticker de eventos ya resuelve
+   `t('noticia_' + tipo)`; sus 3 textos ya vivían en i18n).
+4. **Build**: `tsc && vite build` (Node 22) — **0 errores / 0 warnings**, bundle
+   `dist/assets/index-CBy0Yb2r.js` (772,32 kB · 209,75 kB gzip).
+
+### Prueba rápida sugerida (Antigravity)
+- Aceptar un contrato y despegar: tarjeta abajo-izquierda en EN debe leer
+  `Level N · last seen in DELTA COSECHA` (y `Level N` en la rama entregable).
+- Atracar con idioma EN: el ticker superior debe rotar las 10 noticias en inglés.
