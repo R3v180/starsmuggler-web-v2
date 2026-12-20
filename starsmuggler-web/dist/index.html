@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StarSmuggler — Web Edition</title>
+  <link rel="preload" href="/assets/ui/fuentes/kenney_future.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="preload" href="/assets/ui/fuentes/kenney_future_narrow.ttf" as="font" type="font/ttf" crossorigin />
+  <script type="module" crossorigin src="/assets/index-B4vs-KjJ.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-C2QiHKqk.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- ============ HUD DE VUELO ============ -->
+    <div id="hud" class="hidden">
+      <!-- Arriba izquierda: escudo / casco / energía -->
+      <div class="hud-panel hud-tl">
+        <div class="hud-ship-name"><span id="hud-nave">Mulo</span><span id="hud-sector" class="hud-sector">Alfa Centinela</span></div>
+        <div class="bar-row"><span class="bar-label">ESCUDO</span><div class="bar escudo"><div id="bar-escudo" class="bar-fill"></div></div><span id="val-escudo" class="bar-val">80</span></div>
+        <div class="bar-row"><span class="bar-label">CASCO</span><div class="bar casco"><div id="bar-casco" class="bar-fill"></div></div><span id="val-casco" class="bar-val">120</span></div>
+        <div class="bar-row"><span class="bar-label">ENERGÍA</span><div class="bar energia"><div id="bar-energia" class="bar-fill"></div></div><span id="val-energia" class="bar-val">100</span></div>
+        <div class="bar-row mod-row" id="hud-mods"></div>
+      </div>
+
+      <!-- Arriba derecha: reputación / calor / créditos -->
+      <div class="hud-panel hud-tr">
+        <div class="bar-row"><span class="bar-label">REP</span><div class="bar rep"><div id="bar-rep" class="bar-fill"></div></div><span id="val-rep" class="bar-val">50</span></div>
+        <div class="bar-row"><span class="bar-label">CALOR</span><div class="bar calor"><div id="bar-calor" class="bar-fill"></div></div><span id="val-calor" class="bar-val">0</span></div>
+        <div class="credits-row"><span class="credits-label">CRÉDITOS</span><span id="val-creditos" class="credits">1.500</span></div>
+        <div class="strikes-row"><span class="strikes-label">STRIKES</span><span id="val-strikes" class="strikes">○○○</span></div>
+        <div id="hud-recompensa" class="wanted hidden">RECOMPENSA: <span id="val-recompensa">0</span> cr</div>
+      </div>
+
+      <!-- Centro: retícula + objetivo -->
+      <div id="hud-center">
+        <div id="reticle">
+          <svg width="64" height="64" viewBox="0 0 64 64">
+            <circle cx="32" cy="32" r="14" fill="none" stroke="rgba(120,255,230,.9)" stroke-width="1.4"/>
+            <circle cx="32" cy="32" r="2" fill="rgba(120,255,230,.9)"/>
+            <line x1="32" y1="4" x2="32" y2="14" stroke="rgba(120,255,230,.9)" stroke-width="1.4"/>
+            <line x1="32" y1="50" x2="32" y2="60" stroke="rgba(120,255,230,.9)" stroke-width="1.4"/>
+            <line x1="4" y1="32" x2="14" y2="32" stroke="rgba(120,255,230,.9)" stroke-width="1.4"/>
+            <line x1="50" y1="32" x2="60" y2="32" stroke="rgba(120,255,230,.9)" stroke-width="1.4"/>
+          </svg>
+          <div id="reticle-lead"></div>
+        </div>
+        <div id="target-panel" class="hidden">
+          <div id="target-nombre" class="target-nombre">—</div>
+          <div class="target-fac" id="target-fac">—</div>
+          <div class="target-bars">
+            <div class="tbar escudo"><div id="target-escudo"></div></div>
+            <div class="tbar casco"><div id="target-casco"></div></div>
+          </div>
+          <div id="target-dist" class="target-dist">0 m</div>
+        </div>
+        <div id="alerta" class="hidden"></div>
+        <div id="escaneo" class="hidden">
+          <div class="escaneo-titulo">INSPECCIÓN POLICIAL</div>
+          <div class="escaneo-barra"><div id="escaneo-fill"></div></div>
+        </div>
+      </div>
+
+      <!-- Abajo izquierda: carga y armas -->
+      <div class="hud-panel hud-bl">
+        <div class="hud-carga"><span class="bar-label">BODEGA</span><span id="val-carga">0/20</span><span id="carga-ilegal" class="carga-ilegal hidden">⚠ ILEGAL</span></div>
+        <div class="arma-row" id="arma-row">
+          <span class="arma activa" id="arma-laser">LÁSER</span>
+          <span class="arma" id="arma-iones">IONES</span>
+        </div>
+        <div id="hud-hints" class="hud-hints"></div>
+      </div>
+
+      <!-- Abajo derecha: radar y velocidad -->
+      <div class="hud-panel hud-br">
+        <canvas id="radar" width="200" height="200"></canvas>
+        <div class="vel-row"><span id="val-vel">0</span><span class="vel-unid"> u/s</span></div>
+        <div id="patrulla-timer" class="patrulla hidden">PATRULLA EN CAMINO <span id="patrulla-seg">40</span>s</div>
+      </div>
+
+      <!-- Marcadores de mundo -->
+      <div id="markers"></div>
+
+      <!-- Prompt de interacción -->
+      <div id="prompt-f" class="hidden"><span class="tecla">F</span><span id="prompt-texto">ATRAR</span></div>
+
+      <!-- Viñeta de daño -->
+      <div id="vignette"></div>
+    </div>
+
+    <!-- ============ PANTALLA DE CARGA ============ -->
+    <div id="loading">
+      <div class="loading-logo">STAR<span>SMUGGLER</span></div>
+      <div class="loading-sub">EDICIÓN WEB · 3D</div>
+      <div class="loading-bar"><div id="loading-fill"></div></div>
+      <div id="loading-txt">Iniciando sistemas…</div>
+    </div>
+
+    <!-- ============ MENÚS ============ -->
+    <div id="menu-root" class="hidden"></div>
+
+    <!-- Transición de salto -->
+    <div id="salto" class="hidden">
+      <div id="salto-tunel"></div>
+      <div class="salto-txt" id="salto-txt">SALTANDO A HIPERESPACIO</div>
+    </div>
+
+    <div id="toasts"></div>
+  </div>
+</body>
+</html>
