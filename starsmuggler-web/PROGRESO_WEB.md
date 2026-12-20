@@ -81,3 +81,8 @@ Nueva partida (pirata) → vuelo → disparo con convergencia → impacto con hi
 - ESC con puntero bloqueado ya no se pierde: salir del bloqueo del puntero
   (pointerlockchange) abre la PAUSA. Pausa automática al perder foco/pestaña.
 - Viñeta roja con pulso continuo cuando el casco < 30 % (clase .critico).
+
+## SIGUIENTE PASO RECOMENDADO
+Continuar con el BLOQUE 5 (HUD) y 7 (bloom/calidad/F1) — son los de más impacto
+visual restante. La base de código está limpia: 0 errores de compilación y 0
+warnings en consola en la última verificación completa de partida.
