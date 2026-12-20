@@ -193,31 +193,33 @@ export class Npc implements Impactable {
     }
 
     /* --- movimiento --- */
-    let destino: THREE.Vector3;
+    // destino en temp reutilizado (cero asignaciones por fotograma)
+    const destino = this._dest;
+    destino.copy(this.waypoint);
     let velDeseada = this.def.vel_max;
     switch (this.estado) {
-      case 'ruta': destino = this.waypoint; break;
+      case 'ruta': break; // ya copia el waypoint
       case 'huir': {
         const puerta = this.puertaMasCercana(puertas);
-        destino = puerta ? puerta.pos : this.waypoint;
+        if (puerta) destino.copy(puerta.pos);
         // carguero en huida: zigzag evasivo
         if (this.faccion === 'comerciantes') {
-          const perp = new THREE.Vector3(-this.vel.z, 0, this.vel.x).normalize();
-          destino = destino.clone().addScaledVector(perp, Math.sin(t * 1.4 + this.oscilacion) * 90);
+          this._perp.set(-this.vel.z, 0, this.vel.x).normalize();
+          destino.addScaledVector(this._perp, Math.sin(t * 1.4 + this.oscilacion) * 90);
         }
         velDeseada = this.def.vel_max * 1.2;
         break;
       }
       case 'recoger': {
         const b = botin.find(x => x.tipo === 'soltada');
-        destino = b ? b.mesh.position : this.waypoint;
+        if (b) destino.copy(b.mesh.position);
         velDeseada = this.def.vel_max * 0.8;
         break;
       }
       case 'atacar': {
         const objPos = this.objetivoJugador ? jugador.pos : (this.objetivoNpc ? this.objetivoNpc.pos : this.waypoint);
-        const dir = objPos.clone().sub(this.pos);
-        const dist = dir.length();
+        const dir = this._dir.copy(objPos).sub(this.pos);
+        const dist = dir.length() || 1;
         // VARIEDAD por facción:
         //  · piratas: flanquean — pasan por delante del objetivo de forma impredecible
         //  · cargueros armados/cazadores: órbita clásica
@@ -226,21 +228,21 @@ export class Npc implements Impactable {
           // el eje de flanqueo alterna cada ~6 s con semilla propia → impredecible
           const fase = Math.sin(t * 0.35 + this.oscilacion);
           const lado = Math.sign(Math.sin(t * 0.55 + this.oscilacion * 3)) || 1;
-          const perp = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
-          const frontal = dir.clone().setLength(Math.max(0, dist - 120));
-          destino = this.pos.clone().add(frontal).addScaledVector(perp, lado * 90 * Math.abs(fase));
+          this._perp.set(-dir.z, 0, dir.x).normalize();
+          destino.copy(this.pos).addScaledVector(dir, Math.max(0, dist - 120) / dist)
+            .addScaledVector(this._perp, lado * 90 * Math.abs(fase));
         } else {
-          const orbita = new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(Math.sin(t * 0.55 + this.oscilacion) * 140);
-          const acercar = dist > 260
-            ? dir.clone().setLength(dist - 220)
-            : dist < 140 ? dir.clone().setLength(-(140 - dist)) : new THREE.Vector3();
-          destino = this.pos.clone().add(acercar).add(orbita);
+          this._perp.set(-dir.z, 0, dir.x).normalize().multiplyScalar(Math.sin(t * 0.55 + this.oscilacion) * 140);
+          if (dist > 260) destino.copy(this.pos).addScaledVector(dir, (dist - 220) / dist);
+          else if (dist < 140) destino.copy(this.pos).addScaledVector(dir, -(140 - dist) / dist);
+          else destino.copy(this.pos);
+          destino.add(this._perp);
         }
         this.dispararSiToca(dt, objPos, dist, jugador, jugadorImpactable, proyectiles, vfx);
         break;
       }
       case 'interceptar': {
-        destino = jugador.pos;
+        destino.copy(jugador.pos);
         // HAZ DE ESCANEO visible: línea del morro de la patrulla al jugador
         if (this.escaneoProgreso >= 0 && !jugador.muerto) {
           if (!this.meshHaz) {
@@ -255,8 +257,8 @@ export class Npc implements Impactable {
             this.grupo.parent ? this.grupo.parent.add(this.meshHaz) : vfx.scene.add(this.meshHaz);
           }
           const arr = this.meshHaz.geometry.attributes.position.array as Float32Array;
-          const origen = this.pos.clone().addScaledVector(new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion), this.radio);
-          arr[0] = origen.x; arr[1] = origen.y; arr[2] = origen.z;
+          this._v1.set(0, 0, -1).applyQuaternion(this.grupo.quaternion).multiplyScalar(this.radio).add(this.pos);
+          arr[0] = this._v1.x; arr[1] = this._v1.y; arr[2] = this._v1.z;
           arr[3] = jugador.pos.x; arr[4] = jugador.pos.y; arr[5] = jugador.pos.z;
           this.meshHaz.geometry.attributes.position.needsUpdate = true;
           (this.meshHaz.material as THREE.LineBasicMaterial).opacity = 0.25 + Math.abs(Math.sin(t * 6)) * 0.35;
@@ -264,7 +266,6 @@ export class Npc implements Impactable {
         }
         break;
       }
-      default: destino = this.waypoint;
     }
     // ocultar el haz si no está escaneando
     if (this.meshHaz && this.escaneoProgreso < 0) this.meshHaz.visible = false;
@@ -274,7 +275,7 @@ export class Npc implements Impactable {
     } else {
       // EVITACIÓN DE OBSTÁCULOS: repulsión simple de asteroides y la estación
       // (empuje perpendicular cuando el destino cruza el obstáculo)
-      const dirBase = destino.clone().sub(this.pos).normalize();
+      const dirBase = this._dirBase.copy(destino).sub(this.pos).normalize();
       for (const a of asteroides) {
         const rel = this._v1.copy(a.pos).sub(this.pos);
         const d = rel.length();
@@ -357,8 +358,9 @@ export class Npc implements Impactable {
 
     this.enginePotencia = THREE.MathUtils.clamp(this.vel.length() / this.def.vel_max, 0, 1.3);
     actualizarGlows(this.modelo, this.enginePotencia, this.estado === 'huir');
-    const atrasLocal = this.modelo.motores[0] ?? new THREE.Vector3(0, 0, this.radio);
-    const atras = this.grupo.localToWorld(atrasLocal.clone());
+    if (this.modelo.motores[0]) this._atr.copy(this.modelo.motores[0]);
+    else this._atr.set(0, 0, this.radio);
+    const atras = this.grupo.localToWorld(this._atr);
     vfx.estelaMotor(atras, this.faccion === 'comerciantes' ? 0x7dffb0 : this.faccion === 'policia' ? 0x6fb4ff : this.faccion === 'cazarrecompensas' ? 0xffa64f : 0xff5a3d, this.enginePotencia * 0.55, dt);
   }
 
@@ -373,6 +375,17 @@ export class Npc implements Impactable {
   private _v2 = new THREE.Vector3();
   private _m = new THREE.Matrix4();
   private _q = new THREE.Quaternion();
+  private _dest = new THREE.Vector3();
+  private _dir = new THREE.Vector3();
+  private _perp = new THREE.Vector3();
+  private _dirBase = new THREE.Vector3();
+  private _atr = new THREE.Vector3();
+  private _d1 = new THREE.Vector3();
+  private _d2 = new THREE.Vector3();
+  private _d3 = new THREE.Vector3();
+  private _d4 = new THREE.Vector3();
+  private static readonly EJE_Y = new THREE.Vector3(0, 1, 0);
+  private static readonly EJE_X = new THREE.Vector3(1, 0, 0);
 
   private puertaMasCercana(puertas: Puerta[]): Puerta | null {
     let mejor: Puerta | null = null, d = Infinity;
@@ -403,17 +416,17 @@ export class Npc implements Impactable {
     if (dist > alcance) return;
     const objContra = this.objetivoJugador ? (jugadorImpactable?.contramedidas ?? 0) : (this.objetivoNpc?.contramedidas ?? 0);
     if (objContra > 0) return;
-    const delante = new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion);
-    const dirObj = objPos.clone().sub(this.pos).normalize();
+    const delante = this._d1.set(0, 0, -1).applyQuaternion(this.grupo.quaternion);
+    const dirObj = this._d2.copy(objPos).sub(this.pos).normalize();
     if (delante.dot(dirObj) < 0.86) return;
     this.cdDisparo = 0.55;
-    const dirFinal = dirObj.clone()
-      .applyAxisAngle(new THREE.Vector3(0, 1, 0), rand(-0.028, 0.028))
-      .applyAxisAngle(new THREE.Vector3(1, 0, 0), rand(-0.028, 0.028));
-    const origen = this.pos.clone().addScaledVector(delante, this.radio + 4);
+    const dirFinal = this._d3.copy(dirObj)
+      .applyAxisAngle(Npc.EJE_Y, rand(-0.028, 0.028))
+      .applyAxisAngle(Npc.EJE_X, rand(-0.028, 0.028));
+    const origen = this._d4.copy(this.pos).addScaledVector(delante, this.radio + 4);
     proyectiles.disparar(origen, dirFinal, 'npc', this.def.dps * 0.6, 240, alcance, this.faccion);
     // audio posicional: la patrulla suena distinta (láser de policía)
-    const cerca = this.pos.distanceTo(jugadorImpactable?.pos ?? new THREE.Vector3()) < 1500;
+    const cerca = this.pos.distanceTo(jugadorImpactable?.pos ?? VACIO) < 1500;
     if (cerca) {
       if (this.faccion === 'policia') audio.laserPatrulla(this.pos);
       else audio.laserEnemigo(this.pos);
@@ -423,6 +436,7 @@ export class Npc implements Impactable {
 }
 
 /* ---------- GESTOR ---------- */
+const VACIO = new THREE.Vector3();
 export class GestorNpcs {
   npcs: Npc[] = [];
   botin: BotinContenedor[] = [];

@@ -44,6 +44,8 @@ export class SistemaVFX {
   private luces: { luz: THREE.PointLight; vida: number; vidaMax: number; intensidad: number }[] = [];
 
   private tex: Record<string, THREE.Texture> = {};
+  /** multiplicador de emisión según calidad (0.55/0.8/1) */
+  escalaParticulas = 1;
 
   constructor(scene: THREE.Scene, texturas: Record<string, THREE.Texture>) {
     this.scene = scene;
@@ -96,13 +98,30 @@ export class SistemaVFX {
       });
     }
 
-    // pool de luces
+    // pool de luces puntuales de efecto
     for (let i = 0; i < 5; i++) {
       const luz = new THREE.PointLight(0xffaa66, 0, 220, 2);
       luz.visible = false;
       scene.add(luz);
       this.luces.push({ luz, vida: 0, vidaMax: 1, intensidad: 0 });
     }
+  }
+
+  /** Cuántas luces del pool están habilitadas según calidad (2/3/5).
+   *  Las que exceden el límite se sacan de la escena (menos coste de shader). */
+  setLimiteLuces(n: number) {
+    for (let i = 0; i < this.luces.length; i++) {
+      const enEscena = i < n;
+      if (enEscena && this.luces[i].luz.parent !== this.scene) this.scene.add(this.luces[i].luz);
+      else if (!enEscena && this.luces[i].luz.parent === this.scene) this.scene.remove(this.luces[i].luz);
+    }
+  }
+
+  /** partículas activas ahora mismo (para el panel F1) */
+  activas(): number {
+    let n = 0;
+    for (const p of this.particulas) if (p.activa) n++;
+    return n;
   }
 
   private spawn(tipo: Tipo, pos: THREE.Vector3, vel: THREE.Vector3, color: THREE.ColorRepresentation, tamaño: number, vida: number, drag = 0, crece = 0) {
@@ -117,23 +136,24 @@ export class SistemaVFX {
   /* ---------- EFECTOS ---------- */
 
   explosión(pos: THREE.Vector3, escala = 1, colorFuego = 0xff9a3d) {
+    const f = this.escalaParticulas;
     // destello
     this.destello(pos, 4 * escala, 0xffe8b0, 0.22);
     this.destello(pos, 2.2 * escala, colorFuego, 0.35);
     // luz
     this.luz(pos, colorFuego, 3.5 * escala, 0.5);
     // fuego
-    for (let i = 0; i < Math.round(26 * escala); i++) {
+    for (let i = 0; i < Math.round(26 * escala * f); i++) {
       const dir = new THREE.Vector3().randomDirection();
       this.spawn('fuego', pos, dir.multiplyScalar(rand(6, 26) * escala), colorFuego, rand(2.5, 5) * escala, rand(0.3, 0.65), 2.5);
     }
     // chispas
-    for (let i = 0; i < Math.round(30 * escala); i++) {
+    for (let i = 0; i < Math.round(30 * escala * f); i++) {
       const dir = new THREE.Vector3().randomDirection();
       this.spawn('chispa', pos, dir.multiplyScalar(rand(24, 60) * escala), 0xffd9a0, rand(0.7, 1.6) * escala, rand(0.3, 0.8), 1.5);
     }
     // humo
-    for (let i = 0; i < Math.round(14 * escala); i++) {
+    for (let i = 0; i < Math.round(14 * escala * f); i++) {
       const dir = new THREE.Vector3().randomDirection().multiplyScalar(rand(2, 9) * escala);
       this.spawn('humo', pos.clone().addScaledVector(dir, 0.5), dir, 0x222428, rand(4, 8) * escala, rand(1.4, 2.4), 0.8, 2.2);
     }
@@ -198,12 +218,18 @@ export class SistemaVFX {
 
   estelaMotor(pos: THREE.Vector3, color: THREE.ColorRepresentation, potencia: number, dt: number) {
     // pocos puntos pequeños y poco opacos: la estela acompaña, nunca tapa
-    const n = Math.max(1, Math.round(potencia * 1.2 * dt * 60));
+    const n = Math.max(1, Math.round(potencia * 1.2 * dt * 60 * this.escalaParticulas));
     for (let i = 0; i < n; i++) {
-      const jitter = new THREE.Vector3().randomDirection().multiplyScalar(0.25);
-      this.spawn('glow', pos.clone().add(jitter), jitter.multiplyScalar(1.5), color, rand(0.35, 0.65) * (0.6 + potencia * 0.5), rand(0.2, 0.45), 0);
+      this._estJitter.randomDirection().multiplyScalar(0.25);
+      this._estPos.copy(pos).add(this._estJitter);
+      this._estVel.copy(this._estJitter).multiplyScalar(1.5);
+      this.spawn('glow', this._estPos, this._estVel, color, rand(0.35, 0.65) * (0.6 + potencia * 0.5), rand(0.2, 0.45), 0);
     }
   }
+  // temporales de estela (se llaman cada frame por cada motor)
+  private _estJitter = new THREE.Vector3();
+  private _estPos = new THREE.Vector3();
+  private _estVel = new THREE.Vector3();
 
   humoDano(pos: THREE.Vector3, dt: number) {
     if (Math.random() < dt * 22) {
@@ -368,11 +394,8 @@ export class LineasVelocidad {
       const dx = this.pos[ix] - camPos.x, dy = this.pos[ix + 1] - camPos.y, dz = this.pos[ix + 2] - camPos.z;
       const r = 300;
       if (dx > r || dx < -r || dy > r || dy < -r || dz > r || dz < -r) {
-        const lado = new THREE.Vector3(
-          (Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5),
-        ).cross(dirAdelante).normalize().multiplyScalar(26 + Math.random() * 60);
-        const base = posNave.clone().add(lado);
-        this.pos[ix] = base.x; this.pos[ix + 1] = base.y; this.pos[ix + 2] = base.z;
+        LV_tmp.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).cross(dirAdelante).normalize().multiplyScalar(26 + Math.random() * 60);
+        this.pos[ix] = posNave.x + LV_tmp.x; this.pos[ix + 1] = posNave.y + LV_tmp.y; this.pos[ix + 2] = posNave.z + LV_tmp.z;
       }
       // fin del segmento = principio − dirección de avance
       this.pos[ix + 3] = this.pos[ix] - dirAdelante.x * avance - dirAdelante.x * largo * 0.0;
@@ -382,3 +405,4 @@ export class LineasVelocidad {
     this.geo.attributes.position.needsUpdate = true;
   }
 }
+const LV_tmp = new THREE.Vector3();

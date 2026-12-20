@@ -82,6 +82,9 @@ export async function crearNave(idModelo: string, faccion: Faccion, texGlow: THR
   modelo.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh && m.material) {
+      // bandera de sombra (solo cuesta algo si el sol tiene castShadow = calidad alta)
+      m.castShadow = true;
+      m.receiveShadow = false;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       for (const mat of mats) {
         const std = mat as THREE.MeshStandardMaterial;

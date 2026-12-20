@@ -5,6 +5,10 @@
    patrullas de respuesta, tractor, escáner, contramedidas.
    ============================================================ */
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   Estado, crearEstado, guardar, cargar, hayGuardado,
   defNaveActiva, bodegaMax, cargaTotal, naveActiva, suspendido, recompensaJugador, refrescarContratos,
@@ -23,9 +27,14 @@ import { Hud, Radar, Marcadores, mostrarHud, formatearDist, ContratoHud } from '
 import { Menus, AccionesEstacion } from './menus';
 import { rand, elegir, clamp } from './util';
 import { ARMAS } from './data';
+import { NivelCalidad, PARAMS_CALIDAD, cargarCalidad, guardarCalidad, pixelRatioEfectivo, fijarSombrasActivas } from './calidad';
 
 export class Game {
   private renderer!: THREE.WebGLRenderer;
+  private composer!: EffectComposer;
+  private bloomPass!: UnrealBloomPass;
+  private usarComposer = false;
+  calidad: NivelCalidad = 'alto';
   private scene = new THREE.Scene();
   private cam!: THREE.PerspectiveCamera;
   private canvas!: HTMLCanvasElement;
@@ -67,6 +76,15 @@ export class Game {
   private limiteAviso = 0;
   private cazadoresActivos = false;
   private vendidoContrabando = 0;
+  // panel F1
+  private debugOn = false;
+  private fpsFrames = 0;
+  private fpsTiempo = 0;
+  private fps = 0;
+  private debugTick = 0;
+  // temporales reutilizados (sin asignaciones por fotograma)
+  private _dirVel = new THREE.Vector3();
+  private _impactables: Impactable[] = [];
 
   private esSectorNegro(): boolean {
     return ESTACIONES_DEF.find(x => x.sector === this.estado?.sector)?.tipo === 'mercado_negro';
@@ -91,12 +109,26 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.info.autoReset = false;
 
     this.cam = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.5, 60000);
+    // post-proceso: EffectComposer + bloom suave (se activa según calidad)
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.cam));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.55,  // fuerza: suave, nada de quemar a blanco
+      0.55,  // radio
+      0.82,  // umbral: solo lo más brillante
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
     window.addEventListener('resize', () => {
       this.cam.aspect = window.innerWidth / window.innerHeight;
       this.cam.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.composer.setSize(window.innerWidth, window.innerHeight);
       this.marcadores.medirZonas();
     });
     this.marcadores.medirZonas();
@@ -122,7 +154,39 @@ export class Game {
     this.radar = new Radar(document.getElementById('radar') as HTMLCanvasElement);
 
     this.configurarEntradaGlobal();
+    // calidad inicial (guardada en localStorage) — tras crear vfx y gestor
+    this.aplicarCalidad(cargarCalidad());
     this.bucle();
+  }
+
+  /* ================== CALIDAD ================== */
+  /** Aplica un nivel de calidad (bajo/medio/alto): resolución, bloom,
+   *  partículas, luces y sombras. Persistido en localStorage. */
+  aplicarCalidad(q: NivelCalidad) {
+    this.calidad = q;
+    guardarCalidad(q);
+    const p = PARAMS_CALIDAD[q];
+    fijarSombrasActivas(p.sombras);
+    const pr = pixelRatioEfectivo(q);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer.setPixelRatio(pr);
+    this.composer.setSize(window.innerWidth, window.innerHeight);
+    const cambioSombras = this.renderer.shadowMap.enabled !== p.sombras;
+    this.usarComposer = p.bloom;
+    this.bloomPass.enabled = p.bloom;
+    this.renderer.shadowMap.enabled = p.sombras;
+    this.vfx.escalaParticulas = p.escalaParticulas;
+    this.vfx.setLimiteLuces(p.lucesVfx);
+    // al alternar sombras, los materiales deben recompilarse
+    if (cambioSombras) {
+      this.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.material) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mm of mats) (mm as THREE.Material).needsUpdate = true;
+      });
+    }
   }
 
   /* ================== FLUJO DE PARTIDA ================== */
@@ -235,6 +299,8 @@ export class Game {
     this.scene.environment = cielo;
     this.sector = await construirSector(id);
     this.scene.add(this.sector.grupo);
+    // obstáculos de proyectiles (asteroides + núcleo de estación) — UNA vez por sector
+    this.proyectiles.obstaculos = [...this.sector.asteroides, { pos: this.sector.estacion.pos, radio: 85 }];
 
     const e = this.estado!;
     // logro explorador: registrar sectores visitados
@@ -673,9 +739,10 @@ export class Game {
   private menuOpciones(volver: () => void) {
     this.menus.mostrar();
     this.menus.opciones(
-      audio.vol, this.menus.sensibilidad,
+      audio.vol, this.menus.sensibilidad, this.calidad,
       (bus, v) => { audio.setVol(bus, v); },
       (v) => { this.menus.sensibilidad = v; },
+      (q) => { this.aplicarCalidad(q); this.hud.toast(`Calidad: ${q.toUpperCase()}. Las sombras se aplican del todo al cambiar de sector.`); },
       volver,
     );
   }
@@ -688,6 +755,13 @@ export class Game {
   /* ================== ENTRADA GLOBAL ================== */
   private configurarEntradaGlobal() {
     window.addEventListener('keydown', (ev) => {
+      // F1: panel de depuración (siempre disponible, incluso en menús)
+      if (ev.code === 'F1') {
+        ev.preventDefault();
+        this.debugOn = !this.debugOn;
+        document.getElementById('debug-panel')!.classList.toggle('hidden', !this.debugOn);
+        return;
+      }
       if (!this.corriendo || !this.estado) return;
       const e = this.estado;
       if (ev.code === 'Escape') {
@@ -992,7 +1066,7 @@ export class Game {
     this.polvo.actualizar(this.cam.position);
     // líneas de velocidad (boost / velocidad alta)
     if (this.player) {
-      const dirAdelante = new THREE.Vector3(0, 0, -1).applyQuaternion(this.player.grupo.quaternion);
+      const dirAdelante = this._dirVel.set(0, 0, -1).applyQuaternion(this.player.grupo.quaternion);
       const relVel = this.player.vel.length() / Math.max(1, this.player.velMaxEfectiva);
       const intensidad = this.player.boostSostenido ? 1 : clamp((relVel - 0.85) * 2, 0, 1);
       this.lineasVel.actualizar(this.player.pos, dirAdelante, intensidad, dt, this.cam.position);
@@ -1002,8 +1076,30 @@ export class Game {
     for (const a of this.sector.animables) a.tick(this.tGlobal, dt);
     for (const p of this.sector.planetas) p.rotation.y += dt * 0.004;
 
+    // FPS (media móvil)
+    this.fpsFrames++;
+    this.fpsTiempo += dt;
+    if (this.fpsTiempo >= 0.5) {
+      this.fps = Math.round(this.fpsFrames / this.fpsTiempo);
+      this.fpsFrames = 0;
+      this.fpsTiempo = 0;
+    }
+    // panel F1
+    if (this.debugOn) {
+      this.debugTick -= dt;
+      if (this.debugTick <= 0) {
+        this.debugTick = 0.25;
+        const npcsVivos = this.gestor ? this.gestor.npcs.filter(n => !n.muerto).length : 0;
+        const info = this.renderer.info.render;
+        const panel = document.getElementById('debug-panel')!;
+        panel.textContent = `FPS ${this.fps} · DRAWS ${info.calls} · TRIS ${(info.triangles / 1000).toFixed(0)}k · NPC ${npcsVivos} · PART ${this.vfx ? this.vfx.activas() : 0} · ${this.calidad.toUpperCase()}${this.usarComposer ? ' · BLOOM' : ''}`;
+      }
+    }
+
     // render
-    this.renderer.render(this.scene, this.cam);
+    this.renderer.info.reset();
+    if (this.usarComposer) this.composer.render();
+    else this.renderer.render(this.scene, this.cam);
   }
 
   /** Cámara cinematográfica: orbita despacio la estación mientras se está atracado. */
@@ -1135,11 +1231,10 @@ export class Game {
     });
 
     // proyectiles
-    const impactables: Impactable[] = [p, ...this.gestor.npcs];
-    this.proyectiles.obstaculos = [
-      ...sector.asteroides,
-      { pos: sector.estacion.pos, radio: 85 },
-    ];
+    const impactables = this._impactables;
+    impactables.length = 0;
+    impactables.push(p);
+    for (const n of this.gestor.npcs) if (!n.muerto) impactables.push(n);
     this.proyectiles.actualizar(dt, impactables, (objetivo, proyectil, pos) => {
       if (objetivo.esJugador) {
         const tipo = p.recibirDano(proyectil.dano, proyectil.esIon, this.vfx);

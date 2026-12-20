@@ -500,9 +500,9 @@ export class Menus {
   }
 
   /* ================= OPCIONES ================= */
-  opciones(vols: { master: number; sfx: number; ui: number; music: number }, sens: number,
+  opciones(vols: { master: number; sfx: number; ui: number; music: number }, sens: number, calidad: string,
     onVol: (bus: 'master' | 'sfx' | 'ui' | 'music', v: number) => void,
-    onSens: (v: number) => void, onCerrar: () => void) {
+    onSens: (v: number) => void, onCalidad: (q: 'bajo' | 'medio' | 'alto') => void, onCerrar: () => void) {
     const p = this.pantalla();
     const t = document.createElement('div');
     t.className = 'menu-titulo'; t.style.fontSize = '30px'; t.textContent = 'OPCIONES';
@@ -533,6 +533,29 @@ export class Menus {
     inputSens.addEventListener('input', () => onSens(parseInt(inputSens.value) / 100));
     filaSens.appendChild(inputSens);
     cont.appendChild(filaSens);
+    // calidad de render: bajo / medio / alto
+    const filaCal = document.createElement('div');
+    filaCal.className = 'opcion-fila';
+    filaCal.innerHTML = `<label>CALIDAD</label>`;
+    const btnsCal = document.createElement('div');
+    btnsCal.style.cssText = 'display:flex;gap:6px';
+    for (const q of ['bajo', 'medio', 'alto'] as const) {
+      const b = document.createElement('button');
+      b.className = `btn mini ${q === calidad ? 'primario' : ''}`;
+      b.textContent = q.toUpperCase();
+      b.addEventListener('click', () => {
+        audio.clic();
+        onCalidad(q);
+        [...btnsCal.children].forEach(c => (c as HTMLElement).classList.toggle('primario', c === b));
+      });
+      btnsCal.appendChild(b);
+    }
+    filaCal.appendChild(btnsCal);
+    cont.appendChild(filaCal);
+    const nota = document.createElement('div');
+    nota.style.cssText = 'font-size:12px;color:var(--texto-dim);margin-top:8px;letter-spacing:1px';
+    nota.textContent = 'BAJO: 1× resolución, sin bloom · MEDIO: 1,5×, bloom suave · ALTO: 2×, bloom + sombras';
+    cont.appendChild(nota);
     p.appendChild(cont);
     p.appendChild(this.boton('VOLVER', onCerrar, 'mini'));
   }

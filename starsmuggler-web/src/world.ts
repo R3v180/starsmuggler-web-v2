@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SECTORES, sectorDef, sectoresVecinos, estacionDeSector } from './data';
+import { sombrasActivas } from './calidad';
 
 const loader = new GLTFLoader();
 const cacheModelos = new Map<string, Promise<THREE.Group>>();
@@ -390,6 +391,24 @@ export async function construirSector(id: string): Promise<Sector3D> {
   /* --- Sol direccional por sector --- */
   const luzSol = new THREE.DirectionalLight(0xfff2df, 2.4);
   luzSol.position.set(4000, 2600, -2000);
+  // sombras SOLO en calidad alta y SOLO de naves + estación (se marcan al crearlas):
+  // cubre la zona central del sector, donde está casi toda la acción
+  if (sombrasActivas) {
+    luzSol.castShadow = true;
+    luzSol.shadow.mapSize.set(2048, 2048);
+    luzSol.shadow.camera.near = 1;
+    luzSol.shadow.camera.far = 14000;
+    luzSol.shadow.camera.left = -2800;
+    luzSol.shadow.camera.right = 2800;
+    luzSol.shadow.camera.top = 2800;
+    luzSol.shadow.camera.bottom = -2800;
+    luzSol.shadow.bias = -0.0005;
+    // la estación proyecta y recibe sombras
+    estacionGrupo.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+    });
+  }
   grupo.add(luzSol);
   const ambiente = new THREE.HemisphereLight(0x9ab5d8, 0x1a1410, 0.55);
   grupo.add(ambiente);

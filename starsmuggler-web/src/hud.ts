@@ -160,6 +160,9 @@ export class Radar {
   private w = 200;
   private h = 200;
   alcance = 1400;
+  // temporales reutilizados (el radar se dibuja cada fotograma)
+  private _rel = new THREE.Vector3();
+  private _inv = new THREE.Quaternion();
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -190,9 +193,9 @@ export class Radar {
     ctx.arc(cx, cy, R, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); ctx.closePath(); ctx.fill();
 
     const proyectar = (pos: THREE.Vector3) => {
-      const rel = pos.clone().sub(jugadorPos);
+      const rel = this._rel.copy(pos).sub(jugadorPos);
       // rotar al espacio del jugador (yaw)
-      const inv = jugadorQuat.clone().invert();
+      const inv = this._inv.copy(jugadorQuat).invert();
       rel.applyQuaternion(inv);
       const x = cx + (rel.x / this.alcance) * R;
       const y = cy + (rel.z / this.alcance) * R;

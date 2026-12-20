@@ -136,9 +136,9 @@ export class Player implements ImpactableLike {
 
     // auto-nivel suave del alabeo cuando no se pulsa Q/E
     if (!this.teclas.has('KeyQ') && !this.teclas.has('KeyE')) {
-      const up = new THREE.Vector3(0, 1, 0);
-      const upLocal = up.clone().applyQuaternion(this.grupo.quaternion.clone().invert());
-      this.grupo.rotateZ(-upLocal.x * dt * 1.2);
+      this._pQInv.copy(this.grupo.quaternion).invert();
+      this._pUpLocal.set(0, 1, 0).applyQuaternion(this._pQInv);
+      this.grupo.rotateZ(-this._pUpLocal.x * dt * 1.2);
     }
 
     // el puntero vuelve al centro despacio
@@ -147,23 +147,24 @@ export class Player implements ImpactableLike {
 
     // aceleración
     const acel = this.naveDef.aceleracion;
-    const dirAdelante = new THREE.Vector3(0, 0, -1).applyQuaternion(this.grupo.quaternion);
-    const dirDerecha = new THREE.Vector3(1, 0, 0).applyQuaternion(this.grupo.quaternion);
-    const dirArriba = new THREE.Vector3(0, 1, 0).applyQuaternion(this.grupo.quaternion);
+    this._pDirA.set(0, 0, -1).applyQuaternion(this.grupo.quaternion);
+    this._pDirD.set(1, 0, 0).applyQuaternion(this.grupo.quaternion);
+    this._pDirU.set(0, 1, 0).applyQuaternion(this.grupo.quaternion);
 
     if (this.motoresOff > 0) {
       this.motoresOff -= dt;
       this.vel.multiplyScalar(1 - dt * 0.35);
       this.disparando = false;
     } else {
-      const inp = sinControl ? new THREE.Vector3() : new THREE.Vector3(
+      if (sinControl) this._pInp.set(0, 0, 0);
+      else this._pInp.set(
         (this.teclas.has('KeyD') ? 1 : 0) - (this.teclas.has('KeyA') ? 1 : 0),
         (this.teclas.has('Space') ? 1 : 0) - ((this.teclas.has('ControlLeft') || this.teclas.has('ControlRight')) ? 1 : 0),
         (this.teclas.has('KeyW') ? 1 : 0) - (this.teclas.has('KeyS') ? 1 : 0),
       );
-      this.vel.addScaledVector(dirAdelante, inp.z * acel * dt);
-      this.vel.addScaledVector(dirDerecha, inp.x * acel * 0.6 * dt);
-      this.vel.addScaledVector(dirArriba, inp.y * acel * 0.6 * dt);
+      this.vel.addScaledVector(this._pDirA, this._pInp.z * acel * dt);
+      this.vel.addScaledVector(this._pDirD, this._pInp.x * acel * 0.6 * dt);
+      this.vel.addScaledVector(this._pDirU, this._pInp.y * acel * 0.6 * dt);
 
       const max = boost ? this.velBoostEfectiva : this.velMaxEfectiva;
       const sp = this.vel.length();
@@ -197,7 +198,8 @@ export class Player implements ImpactableLike {
     const potencia = clamp(this.vel.length() / this.velMaxEfectiva, 0, 1.4);
     actualizarGlows(this.modelo, potencia, boost);
     for (const m of this.modelo.motores) {
-      const atras = this.grupo.localToWorld(m.clone());
+      this._pEstela.copy(m);
+      const atras = this.grupo.localToWorld(this._pEstela);
       vfx.estelaMotor(atras, 0x8ffbe0, potencia * 0.8 + (boost ? 0.6 : 0), dt);
     }    // humo si casco bajo
     if (this.casco < this.cascoMax * 0.3) {
@@ -212,6 +214,14 @@ export class Player implements ImpactableLike {
   }
 
   cdRepos = 0;
+  // temporales reutilizados (sin asignaciones por fotograma)
+  private _pDirA = new THREE.Vector3();
+  private _pDirD = new THREE.Vector3();
+  private _pDirU = new THREE.Vector3();
+  private _pInp = new THREE.Vector3();
+  private _pQInv = new THREE.Quaternion();
+  private _pUpLocal = new THREE.Vector3();
+  private _pEstela = new THREE.Vector3();
 
   dispararLaser(velProy: number, alcance: number, dano: number) {
     const origen = this.pos.clone()
