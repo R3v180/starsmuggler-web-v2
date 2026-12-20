@@ -16,7 +16,7 @@ interface PistaLoop {
   gain: GainNode;
 }
 
-const RUTA_BASE = '/assets/audio';
+const RUTA_BASE = '/assets/audio/';
 
 function extensionSoportada(): 'ogg' | 'mp3' {
   const a = document.createElement('audio');
@@ -120,7 +120,7 @@ export class AudioManager {
     const intentos = 12;
     for (let i = 0; i < intentos; i++) {
       try {
-        const res = await fetch(`${RUTA_BASE}/ui/ui_clic_01.${this.ext}`);
+        const res = await fetch(`${RUTA_BASE}ui/ui_clic_01.${this.ext}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         await this.decodificarConLimite(await res.arrayBuffer(), 2500);
         if (i > 0) console.info(`[audio] decodificador listo (calentado tras ${i + 1} pasadas)`);
